@@ -1,8 +1,31 @@
 package com.personalkanban.app.domain.model
 
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.descriptors.PrimitiveKind
+import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
 
-@Serializable
+object LegacySafeTaskStatusSerializer : KSerializer<TaskStatus> {
+    override val descriptor: SerialDescriptor =
+        PrimitiveSerialDescriptor("TaskStatus", PrimitiveKind.STRING)
+
+    override fun serialize(encoder: Encoder, value: TaskStatus) {
+        encoder.encodeString(value.name)
+    }
+
+    override fun deserialize(decoder: Decoder): TaskStatus {
+        return when (val raw = decoder.decodeString()) {
+            "INBOX", "PLANNED" -> TaskStatus.TODO
+            "WAITING", "REVIEW" -> TaskStatus.IN_PROGRESS
+            else -> runCatching { TaskStatus.valueOf(raw) }.getOrDefault(TaskStatus.TODO)
+        }
+    }
+}
+
+@Serializable(with = LegacySafeTaskStatusSerializer::class)
 enum class TaskStatus(val displayName: String, val order: Int) {
     TODO("К выполнению", 0),
     IN_PROGRESS("В работе", 1),

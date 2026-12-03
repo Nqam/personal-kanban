@@ -156,15 +156,17 @@ fun TaskDetailScreen(
                 title = { Text("Детали задачи") },
                 navigationIcon = {
                     IconButton(onClick = {
-                        if (title.isNotBlank() && (title != task.title || description != task.description || customerName != task.customerName.orEmpty() || epicName != task.epicName.orEmpty())) {
+                        if (title.isNotBlank() && (title != task.title || description != task.description || customerName != task.customerName.orEmpty() || epicName != task.epicName.orEmpty() || newComment.isNotBlank())) {
                             viewModel.saveTask(
                                 task.copy(
                                     title = title,
                                     description = description,
                                     customerName = customerName.takeIf { it.isNotBlank() },
                                     epicName = epicName.takeIf { it.isNotBlank() }
-                                )
+                                ),
+                                pendingComment = newComment.takeIf { it.isNotBlank() }
                             )
+                            newComment = ""
                         }
                         onBack()
                     }) {
@@ -414,12 +416,10 @@ fun TaskDetailScreen(
                                 description = description,
                                 customerName = customerName.takeIf { it.isNotBlank() },
                                 epicName = epicName.takeIf { it.isNotBlank() }
-                            )
+                            ),
+                            pendingComment = newComment.takeIf { it.isNotBlank() }
                         )
-                        if (newComment.isNotBlank()) {
-                            viewModel.addComment(newComment)
-                            newComment = ""
-                        }
+                        newComment = ""
                         onBack()
                     }
                 },

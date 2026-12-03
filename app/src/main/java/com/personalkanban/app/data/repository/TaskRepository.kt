@@ -312,6 +312,12 @@ class TaskRepository @Inject constructor(
     }
 
     suspend fun emptyTrash() {
+        val deleted = taskDao.getAllTasksIncludingDeleted().filter { it.isDeleted }
+        deleted.forEach { task ->
+            runCatching {
+                java.io.File(context.filesDir, "attachments/${task.id}").deleteRecursively()
+            }
+        }
         taskDao.purgeDeletedTasks()
         KanbanWidgetProvider.requestUpdate(context)
     }

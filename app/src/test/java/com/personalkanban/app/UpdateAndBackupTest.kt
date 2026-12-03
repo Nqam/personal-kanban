@@ -4,6 +4,7 @@ import com.personalkanban.app.data.local.TaskSnapshotDto
 import com.personalkanban.app.data.remote.BackupCommentDto
 import com.personalkanban.app.data.remote.BackupPayload
 import com.personalkanban.app.data.remote.GitHubUpdateService
+import com.personalkanban.app.domain.model.TaskStatus
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
@@ -49,5 +50,25 @@ class UpdateAndBackupTest {
         )
         val hash3 = BackupPayload.computeDataChecksum(tampered, comments, emptyList(), json)
         assertNotEquals(hash1, hash3)
+    }
+
+    @Test
+    fun `legacy backup statuses deserialize safely without crashing`() {
+        val json = Json { ignoreUnknownKeys = true }
+        val legacyJson = """
+            [
+              {"id":"1","title":"A","status":"INBOX","createdAt":100,"updatedAt":100},
+              {"id":"2","title":"B","status":"PLANNED","createdAt":100,"updatedAt":100},
+              {"id":"3","title":"C","status":"WAITING","createdAt":100,"updatedAt":100},
+              {"id":"4","title":"D","status":"REVIEW","createdAt":100,"updatedAt":100},
+              {"id":"5","title":"E","status":"DONE","createdAt":100,"updatedAt":100}
+            ]
+        """.trimIndent()
+        val parsed = json.decodeFromString<List<TaskSnapshotDto>>(legacyJson)
+        assertEquals(TaskStatus.TODO, parsed[0].status)
+        assertEquals(TaskStatus.TODO, parsed[1].status)
+        assertEquals(TaskStatus.IN_PROGRESS, parsed[2].status)
+        assertEquals(TaskStatus.IN_PROGRESS, parsed[3].status)
+        assertEquals(TaskStatus.DONE, parsed[4].status)
     }
 }

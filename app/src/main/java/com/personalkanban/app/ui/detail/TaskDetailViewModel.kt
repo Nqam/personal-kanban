@@ -45,9 +45,12 @@ class TaskDetailViewModel @Inject constructor(
         initialValue = TaskDetailUiState()
     )
 
-    fun saveTask(updated: TaskItem) {
+    fun saveTask(updated: TaskItem, pendingComment: String? = null) {
         viewModelScope.launch {
             taskRepository.updateTask(updated)
+            if (!pendingComment.isNullOrBlank()) {
+                taskRepository.addComment(taskId, pendingComment)
+            }
         }
     }
 
