@@ -7,6 +7,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.key
 import androidx.core.content.FileProvider
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -38,17 +39,21 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Archive
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.CloudSync
 import androidx.compose.material.icons.outlined.CloudUpload
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.Flag
+import androidx.compose.material.icons.outlined.Replay
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.SwapHoriz
@@ -98,10 +103,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.personalkanban.app.data.repository.ConflictResolutionChoice
 import com.personalkanban.app.domain.model.DueDateFilter
+import com.personalkanban.app.domain.model.DurationPresets
 import com.personalkanban.app.domain.model.MainMode
 import com.personalkanban.app.domain.model.SortOption
 import com.personalkanban.app.domain.model.SyncConflict
 import com.personalkanban.app.domain.model.SyncStatusType
+import com.personalkanban.app.domain.model.TaskItem
 import com.personalkanban.app.domain.model.TaskPriority
 import com.personalkanban.app.domain.model.TaskStatus
 import com.personalkanban.app.domain.model.TaskViewTab
@@ -112,6 +119,7 @@ import com.personalkanban.app.ui.planning.PlanningView
 import com.personalkanban.app.ui.components.TaskCard
 import com.personalkanban.app.ui.theme.LocalIsDarkTheme
 import com.personalkanban.app.ui.theme.accentColor
+import com.personalkanban.app.ui.theme.color
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -164,8 +172,9 @@ fun MainScreen(
     var showFilterSheet by remember { mutableStateOf(false) }
     var activeConflict by remember { mutableStateOf<SyncConflict?>(null) }
     var inlineTaskTitle by remember { mutableStateOf("") }
-    var pendingCompleteTask by remember { mutableStateOf<com.personalkanban.app.domain.model.TaskItem?>(null) }
-    var pendingDeleteTask by remember { mutableStateOf<com.personalkanban.app.domain.model.TaskItem?>(null) }
+    var pendingCompleteTask by remember { mutableStateOf<TaskItem?>(null) }
+    var pendingDeleteTask by remember { mutableStateOf<TaskItem?>(null) }
+    var actionSheetTask by remember { mutableStateOf<TaskItem?>(null) }
     var showDumpDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(initialQuickAdd) {
@@ -536,7 +545,7 @@ fun MainScreen(
                 selectedDate = state.planningDate,
                 onSelectRange = viewModel::setPlanningRange,
                 onSelectDate = viewModel::setPlanningDate,
-                onOpenTask = onOpenTask,
+                onTaskClick = { task -> actionSheetTask = task },
                 onQuickAddAt = { dueAt, hasTime ->
                     quickAddInitialDueAt = dueAt
                     quickAddInitialHasTime = hasTime
@@ -696,6 +705,38 @@ fun MainScreen(
                 activeConflict = null
             },
             onDismiss = { activeConflict = null }
+        )
+    }
+
+    actionSheetTask?.let { task ->
+        TaskActionBottomSheet(
+            task = task,
+            isDark = isDark,
+            onDismiss = { actionSheetTask = null },
+            onEdit = {
+                actionSheetTask = null
+                onOpenTask(task.id)
+            },
+            onChangeStatus = { targetStatus ->
+                actionSheetTask = null
+                if (targetStatus == TaskStatus.DONE) {
+                    viewModel.completeTask(task)
+                } else {
+                    viewModel.changeTaskStatus(task.id, targetStatus)
+                }
+            },
+            onDuplicate = {
+                actionSheetTask = null
+                viewModel.duplicateTask(task.id)
+            },
+            onArchive = {
+                actionSheetTask = null
+                viewModel.archiveTask(task)
+            },
+            onDelete = {
+                actionSheetTask = null
+                pendingDeleteTask = task
+            }
         )
     }
 
@@ -1203,4 +1244,214 @@ private fun ConflictResolutionDialog(
             }
         }
     )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TaskActionBottomSheet(
+    task: TaskItem,
+    isDark: Boolean,
+    onDismiss: () -> Unit,
+    onEdit: () -> Unit,
+    onChangeStatus: (TaskStatus) -> Unit,
+    onDuplicate: () -> Unit,
+    onArchive: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val priorityColor = task.priority.color(isDark)
+    val statusColor = task.status.accentColor(isDark)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            // Task summary header
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(10.dp)
+                            .clip(CircleShape)
+                            .background(priorityColor)
+                    )
+                    Text(
+                        text = task.title,
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            textDecoration = if (task.status == TaskStatus.DONE) {
+                                androidx.compose.ui.text.style.TextDecoration.LineThrough
+                            } else {
+                                androidx.compose.ui.text.style.TextDecoration.None
+                            }
+                        ),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Surface(
+                        color = statusColor.copy(alpha = 0.14f),
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Text(
+                            text = task.status.displayName,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = statusColor,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+                    Text(
+                        text = task.priority.displayName,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = priorityColor
+                    )
+                    task.dueAt?.let { due ->
+                        Text(
+                            text = "${DateTimeFormatters.formatDueDate(due, task.hasTime)} · ${DurationPresets.formatDuration(task.durationMinutes)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                val subtitle = listOfNotNull(
+                    task.customerName?.takeIf { it.isNotBlank() },
+                    task.epicName?.takeIf { it.isNotBlank() },
+                    task.description.takeIf { it.isNotBlank() }
+                ).joinToString(" · ")
+                if (subtitle.isNotBlank()) {
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+            // Quick status chips
+            Text(
+                text = "Статус",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                TaskStatus.entries.forEach { target ->
+                    val targetColor = target.accentColor(isDark)
+                    val selected = task.status == target
+                    FilterChip(
+                        selected = selected,
+                        onClick = {
+                            if (selected) onDismiss() else onChangeStatus(target)
+                        },
+                        label = {
+                            Text(
+                                text = target.displayName,
+                                maxLines = 1,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = targetColor.copy(alpha = 0.22f),
+                            selectedLabelColor = targetColor
+                        ),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+            // Action items
+            TaskActionRow(
+                icon = Icons.Outlined.Edit,
+                label = "Редактировать задачу",
+                onClick = onEdit
+            )
+
+            if (task.status != TaskStatus.DONE) {
+                TaskActionRow(
+                    icon = Icons.Outlined.CheckCircle,
+                    label = "Отметить выполненной",
+                    tint = androidx.compose.ui.graphics.Color(0xFF059669),
+                    onClick = { onChangeStatus(TaskStatus.DONE) }
+                )
+            } else {
+                TaskActionRow(
+                    icon = Icons.Outlined.Replay,
+                    label = "Вернуть к выполнению",
+                    onClick = { onChangeStatus(TaskStatus.TODO) }
+                )
+            }
+
+            TaskActionRow(
+                icon = Icons.Outlined.ContentCopy,
+                label = "Дублировать",
+                onClick = onDuplicate
+            )
+
+            TaskActionRow(
+                icon = Icons.Outlined.Archive,
+                label = "В архив",
+                onClick = onArchive
+            )
+
+            TaskActionRow(
+                icon = Icons.Outlined.DeleteOutline,
+                label = "Удалить в корзину",
+                tint = MaterialTheme.colorScheme.error,
+                onClick = onDelete
+            )
+        }
+    }
+}
+
+@Composable
+private fun TaskActionRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    tint: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurface,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Icon(imageVector = icon, contentDescription = null, tint = tint)
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyLarge,
+            color = tint
+        )
+    }
 }

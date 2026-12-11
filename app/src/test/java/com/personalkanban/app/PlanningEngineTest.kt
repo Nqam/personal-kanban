@@ -121,7 +121,7 @@ class PlanningEngineTest {
     }
 
     @Test
-    fun `layoutDayTimeline clamps tasks near midnight and preserves non-overlapping consecutive 15m tasks`() {
+    fun `layoutDayTimeline preserves full duration past midnight and keeps consecutive 15m tasks separate`() {
         val late = timedTask("late", hour = 23, minute = 55, durationMinutes = 60)
         val c1 = timedTask("c1", hour = 9, minute = 0, durationMinutes = 15)
         val c2 = timedTask("c2", hour = 9, minute = 15, durationMinutes = 15)
@@ -132,10 +132,29 @@ class PlanningEngineTest {
         val b2 = result.timedBlocks.first { it.task.id == "c2" }
 
         assertEquals(23 * 60 + 55, lateBlock.startMinuteOfDay)
-        assertEquals(24 * 60, lateBlock.endMinuteOfDay)
+        assertEquals(23 * 60 + 55 + 60, lateBlock.endMinuteOfDay)
+        assertEquals(23 * 60 + 55 + 60, result.totalTimelineMinutes)
+        assertEquals("00:55", PlanningEngine.formatMinuteOfDay(lateBlock.endMinuteOfDay))
+        assertEquals("24:00", PlanningEngine.formatMinuteOfDay(24 * 60))
         assertEquals(1, b1.totalColumns)
         assertEquals(1, b2.totalColumns)
         assertTrue(b1.endMinuteOfDay <= b2.startMinuteOfDay)
+    }
+
+    @Test
+    fun `layoutDayTimeline places overlapping late-night tasks in columns without squishing`() {
+        val t1 = timedTask("t1", hour = 23, minute = 30, durationMinutes = 60) // 23:30-00:30
+        val t2 = timedTask("t2", hour = 23, minute = 50, durationMinutes = 30) // 23:50-00:20
+
+        val result = PlanningEngine.layoutDayTimeline(listOf(t1, t2), zone)
+        val b1 = result.timedBlocks.first { it.task.id == "t1" }
+        val b2 = result.timedBlocks.first { it.task.id == "t2" }
+
+        assertEquals(2, b1.totalColumns)
+        assertEquals(2, b2.totalColumns)
+        assertTrue(b1.columnIndex != b2.columnIndex)
+        assertEquals(60, b1.endMinuteOfDay - b1.startMinuteOfDay)
+        assertEquals(30, b2.endMinuteOfDay - b2.startMinuteOfDay)
     }
 
     @Test

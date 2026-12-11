@@ -17,7 +17,8 @@ data class PositionedDayBlock(
 
 data class DayTimelineData(
     val allDayTasks: List<TaskItem>,
-    val timedBlocks: List<PositionedDayBlock>
+    val timedBlocks: List<PositionedDayBlock>,
+    val totalTimelineMinutes: Int = 24 * 60
 )
 
 data class WeekGap(
@@ -74,7 +75,7 @@ object PlanningEngine {
             val zdt = Instant.ofEpochMilli(task.dueAt!!).atZone(zoneId)
             val start = (zdt.hour * 60 + zdt.minute).coerceIn(0, 24 * 60 - 1)
             val duration = task.durationMinutes.coerceIn(15, 720)
-            val end = (start + duration).coerceIn(start + 1, 24 * 60)
+            val end = start + duration
             RawInterval(task, start, end)
         }.sortedWith(
             compareBy<RawInterval> { it.startMin }
@@ -130,7 +131,15 @@ object PlanningEngine {
             }
         }
 
-        return DayTimelineData(allDayTasks = allDay, timedBlocks = positioned)
+        val totalMinutes = maxOf(
+            24 * 60,
+            positioned.maxOfOrNull { it.endMinuteOfDay } ?: (24 * 60)
+        )
+        return DayTimelineData(
+            allDayTasks = allDay,
+            timedBlocks = positioned,
+            totalTimelineMinutes = totalMinutes
+        )
     }
 
     fun buildWeekDayEntries(
@@ -145,7 +154,7 @@ object PlanningEngine {
                 val zdt = Instant.ofEpochMilli(task.dueAt!!).atZone(zoneId)
                 val start = (zdt.hour * 60 + zdt.minute).coerceIn(0, 24 * 60 - 1)
                 val duration = task.durationMinutes.coerceIn(15, 720)
-                val end = (start + duration).coerceIn(start + 1, 24 * 60)
+                val end = start + duration
                 Triple(task, start, end)
             }
             .sortedWith(
@@ -224,9 +233,11 @@ object PlanningEngine {
     }
 
     fun formatMinuteOfDay(minuteOfDay: Int): String {
-        val clamped = minuteOfDay.coerceIn(0, 24 * 60)
-        val h = clamped / 60
-        val m = clamped % 60
+        if (minuteOfDay <= 0) return "00:00"
+        if (minuteOfDay == 24 * 60) return "24:00"
+        val normalized = if (minuteOfDay > 24 * 60) minuteOfDay % (24 * 60) else minuteOfDay
+        val h = normalized / 60
+        val m = normalized % 60
         return "%02d:%02d".format(h, m)
     }
 }

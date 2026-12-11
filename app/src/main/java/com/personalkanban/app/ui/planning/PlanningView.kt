@@ -91,7 +91,7 @@ fun PlanningView(
     selectedDate: LocalDate,
     onSelectRange: (PlanningRange) -> Unit,
     onSelectDate: (LocalDate) -> Unit,
-    onOpenTask: (String) -> Unit,
+    onTaskClick: (TaskItem) -> Unit,
     onQuickAddAt: (dueAtMillis: Long, hasTime: Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -197,7 +197,7 @@ fun PlanningView(
                                     task = task,
                                     isDark = isDark,
                                     nowMillis = nowMillis,
-                                    onClick = { onOpenTask(task.id) }
+                                    onClick = { onTaskClick(task) }
                                 )
                             }
                         }
@@ -216,7 +216,7 @@ fun PlanningView(
                     nowMillis = nowMillis,
                     tasksForDay = tasksMap[selectedDate].orEmpty(),
                     zone = zone,
-                    onOpenTask = onOpenTask,
+                    onTaskClick = onTaskClick,
                     onQuickAddAt = onQuickAddAt
                 )
             }
@@ -231,7 +231,7 @@ fun PlanningView(
                         onSelectDate(day)
                         onSelectRange(PlanningRange.DAY)
                     },
-                    onOpenTask = onOpenTask,
+                    onTaskClick = onTaskClick,
                     onQuickAddAt = onQuickAddAt
                 )
             }
@@ -247,7 +247,7 @@ fun PlanningView(
                         onSelectDate(day)
                         onSelectRange(PlanningRange.DAY)
                     },
-                    onOpenTask = onOpenTask,
+                    onTaskClick = onTaskClick,
                     onQuickAddForDay = { day ->
                         val due = day.atTime(23, 59).atZone(zone).toInstant().toEpochMilli()
                         onQuickAddAt(due, false)
@@ -331,7 +331,7 @@ private fun DayTimelineView(
     nowMillis: Long,
     tasksForDay: List<TaskItem>,
     zone: ZoneId,
-    onOpenTask: (String) -> Unit,
+    onTaskClick: (TaskItem) -> Unit,
     onQuickAddAt: (Long, Boolean) -> Unit
 ) {
     val isDark = LocalIsDarkTheme.current
@@ -370,7 +370,7 @@ private fun DayTimelineView(
                             task = task,
                             isDark = isDark,
                             nowMillis = nowMillis,
-                            onClick = { onOpenTask(task.id) }
+                            onClick = { onTaskClick(task) }
                         )
                     }
                 }
@@ -383,34 +383,53 @@ private fun DayTimelineView(
                 .fillMaxSize()
                 .verticalScroll(scrollState)
         ) {
-            val totalHeight = HOUR_HEIGHT_DP * 24
+            val extraHours = ((timelineData.totalTimelineMinutes - 24 * 60 + 59) / 60).coerceAtLeast(0)
+            val gridHours = 24 + extraHours
+            val totalGridHeight = HOUR_HEIGHT_DP * gridHours
+            val containerHeight = totalGridHeight + 28.dp
 
             // Hour grid background
-            Column(modifier = Modifier.fillMaxWidth().height(totalHeight)) {
-                for (hour in 0..23) {
-                    Box(
-                        modifier = Modifier
+            Column(modifier = Modifier.fillMaxWidth().height(containerHeight)) {
+                for (hour in 0 until gridHours) {
+                    val isOverflowHour = hour >= 24
+                    val hourModifier = if (!isOverflowHour) {
+                        Modifier
                             .fillMaxWidth()
                             .height(HOUR_HEIGHT_DP)
                             .clickable {
                                 val due = date.atTime(hour, 0).atZone(zone).toInstant().toEpochMilli()
                                 onQuickAddAt(due, true)
                             }
-                    ) {
+                    } else {
+                        Modifier
+                            .fillMaxWidth()
+                            .height(HOUR_HEIGHT_DP)
+                    }
+                    Box(modifier = hourModifier) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.Top
                         ) {
                             Text(
-                                text = "%02d:00".format(hour),
+                                text = "%02d:00".format(hour % 24),
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = if (isOverflowHour) {
+                                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
                                 modifier = Modifier
                                     .width(52.dp)
                                     .padding(start = 12.dp, top = 2.dp)
                             )
                             Column(modifier = Modifier.weight(1f)) {
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                HorizontalDivider(
+                                    color = if (isOverflowHour) {
+                                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+                                    } else {
+                                        MaterialTheme.colorScheme.outlineVariant
+                                    }
+                                )
                                 Spacer(modifier = Modifier.height(HOUR_HEIGHT_DP / 2 - 1.dp))
                                 HorizontalDivider(
                                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
@@ -419,6 +438,26 @@ private fun DayTimelineView(
                         }
                     }
                 }
+                if (extraHours == 0) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "24:00",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                            modifier = Modifier
+                                .width(52.dp)
+                                .padding(start = 12.dp)
+                        )
+                        HorizontalDivider(
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(28.dp))
             }
 
             // Current time red line
@@ -452,16 +491,14 @@ private fun DayTimelineView(
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(totalHeight)
+                    .height(containerHeight)
                     .padding(start = 54.dp, end = 12.dp)
             ) {
                 val totalWidth = maxWidth
                 timelineData.timedBlocks.forEach { block ->
                     val yOffset = HOUR_HEIGHT_DP * (block.startMinuteOfDay / 60f)
                     val durationHours = (block.endMinuteOfDay - block.startMinuteOfDay) / 60f
-                    val rawHeight = HOUR_HEIGHT_DP * durationHours
-                    val maxAllowedHeight = (totalHeight - yOffset).coerceAtLeast(18.dp)
-                    val blockHeight = (rawHeight - 2.dp).coerceIn(18.dp, maxAllowedHeight)
+                    val blockHeight = (HOUR_HEIGHT_DP * durationHours - 2.dp).coerceAtLeast(22.dp)
                     val colWidth = totalWidth / block.totalColumns
                     val xOffset = colWidth * block.columnIndex
                     val cardWidth = (colWidth - 2.dp).coerceAtLeast(12.dp)
@@ -473,7 +510,7 @@ private fun DayTimelineView(
                         cardHeight = blockHeight,
                         isDark = isDark,
                         nowMillis = nowMillis,
-                        onClick = { onOpenTask(block.task.id) },
+                        onClick = { onTaskClick(block.task) },
                         modifier = Modifier
                             .offset(x = xOffset, y = yOffset)
                             .width(cardWidth)
@@ -493,7 +530,7 @@ private fun WeekScheduleView(
     tasksMap: Map<LocalDate, List<TaskItem>>,
     zone: ZoneId,
     onSelectDayForDetail: (LocalDate) -> Unit,
-    onOpenTask: (String) -> Unit,
+    onTaskClick: (TaskItem) -> Unit,
     onQuickAddAt: (Long, Boolean) -> Unit
 ) {
     val isDark = LocalIsDarkTheme.current
@@ -592,7 +629,7 @@ private fun WeekScheduleView(
                                     task = task,
                                     isDark = isDark,
                                     nowMillis = nowMillis,
-                                    onClick = { onOpenTask(task.id) }
+                                    onClick = { onTaskClick(task) }
                                 )
                             }
                         }
@@ -651,7 +688,7 @@ private fun WeekScheduleView(
                                         isDark = isDark,
                                         nowMillis = nowMillis,
                                         isOverlapping = entry.isOverlapping,
-                                        onClick = { onOpenTask(entry.task.id) },
+                                        onClick = { onTaskClick(entry.task) },
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .height(proportionalHeight)
@@ -675,7 +712,7 @@ private fun MonthHeatmapView(
     zone: ZoneId,
     onSelectDate: (LocalDate) -> Unit,
     onOpenDay: (LocalDate) -> Unit,
-    onOpenTask: (String) -> Unit,
+    onTaskClick: (TaskItem) -> Unit,
     onQuickAddForDay: (LocalDate) -> Unit
 ) {
     val isDark = LocalIsDarkTheme.current
@@ -818,7 +855,7 @@ private fun MonthHeatmapView(
                 val dueTime = if (task.hasTime && task.dueAt != null) {
                     val zdt = java.time.Instant.ofEpochMilli(task.dueAt).atZone(zone)
                     val startMin = zdt.hour * 60 + zdt.minute
-                    val endMin = (startMin + task.durationMinutes.coerceIn(15, 720)).coerceAtMost(24 * 60)
+                    val endMin = startMin + task.durationMinutes.coerceIn(15, 720)
                     startMin to endMin
                 } else null
 
@@ -831,7 +868,7 @@ private fun MonthHeatmapView(
                         cardHeight = proportionalHeight,
                         isDark = isDark,
                         nowMillis = nowMillis,
-                        onClick = { onOpenTask(task.id) },
+                        onClick = { onTaskClick(task) },
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(proportionalHeight)
@@ -841,7 +878,7 @@ private fun MonthHeatmapView(
                         task = task,
                         isDark = isDark,
                         nowMillis = nowMillis,
-                        onClick = { onOpenTask(task.id) },
+                        onClick = { onTaskClick(task) },
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
