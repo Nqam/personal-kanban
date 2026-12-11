@@ -82,7 +82,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 private val ruLocale = Locale("ru", "RU")
-private val HOUR_HEIGHT_DP = 88.dp
+private val HOUR_HEIGHT_DP = 48.dp
 
 @Composable
 fun PlanningView(
@@ -113,7 +113,7 @@ fun PlanningView(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 6.dp),
+                .padding(horizontal = 16.dp, vertical = 2.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             PlanningRange.entries.forEach { range ->
@@ -294,11 +294,11 @@ private fun PeriodNavigator(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 2.dp),
+            .padding(horizontal = 8.dp, vertical = 0.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        IconButton(onClick = onPrev) {
+        IconButton(onClick = onPrev, modifier = Modifier.size(36.dp)) {
             Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, contentDescription = "Назад")
         }
 
@@ -318,7 +318,7 @@ private fun PeriodNavigator(
             }
         }
 
-        IconButton(onClick = onNext) {
+        IconButton(onClick = onNext, modifier = Modifier.size(36.dp)) {
             Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = "Вперёд")
         }
     }
@@ -340,7 +340,7 @@ private fun DayTimelineView(
     val density = LocalDensity.current
 
     LaunchedEffect(date) {
-        val targetHour = if (date == today) (LocalTime.now(zone).hour - 1).coerceIn(0, 18) else 8
+        val targetHour = if (date == today) (LocalTime.now(zone).hour - 2).coerceIn(0, 14) else 8
         val px = with(density) { (HOUR_HEIGHT_DP * targetHour).roundToPx() }
         scrollState.scrollTo(px)
     }
@@ -419,8 +419,8 @@ private fun DayTimelineView(
                                     MaterialTheme.colorScheme.onSurfaceVariant
                                 },
                                 modifier = Modifier
-                                    .width(52.dp)
-                                    .padding(start = 12.dp, top = 2.dp)
+                                    .width(44.dp)
+                                    .padding(start = 8.dp, top = 1.dp)
                             )
                             Column(modifier = Modifier.weight(1f)) {
                                 HorizontalDivider(
@@ -448,8 +448,8 @@ private fun DayTimelineView(
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
                             modifier = Modifier
-                                .width(52.dp)
-                                .padding(start = 12.dp)
+                                .width(44.dp)
+                                .padding(start = 8.dp)
                         )
                         HorizontalDivider(
                             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
@@ -469,7 +469,7 @@ private fun DayTimelineView(
                     modifier = Modifier
                         .fillMaxWidth()
                         .offset(y = (yOffset - 4.dp).coerceAtLeast(0.dp))
-                        .padding(start = 46.dp),
+                        .padding(start = 38.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
@@ -492,13 +492,13 @@ private fun DayTimelineView(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(containerHeight)
-                    .padding(start = 54.dp, end = 12.dp)
+                    .padding(start = 46.dp, end = 10.dp)
             ) {
                 val totalWidth = maxWidth
                 timelineData.timedBlocks.forEach { block ->
                     val yOffset = HOUR_HEIGHT_DP * (block.startMinuteOfDay / 60f)
                     val durationHours = (block.endMinuteOfDay - block.startMinuteOfDay) / 60f
-                    val blockHeight = (HOUR_HEIGHT_DP * durationHours - 2.dp).coerceAtLeast(22.dp)
+                    val blockHeight = (HOUR_HEIGHT_DP * durationHours - 1.5.dp).coerceAtLeast(18.dp)
                     val colWidth = totalWidth / block.totalColumns
                     val xOffset = colWidth * block.columnIndex
                     val cardWidth = (colWidth - 2.dp).coerceAtLeast(12.dp)
@@ -958,18 +958,24 @@ private fun TimelineTaskCard(
     }
     val baseTimeLabel = "${PlanningEngine.formatMinuteOfDay(startMin)}–${PlanningEngine.formatMinuteOfDay(endMin)}"
     val timeLabel = if (isOverlapping) "$baseTimeLabel · пересечение" else baseTimeLabel
-    val isUltraCompact = cardHeight < 34.dp
-    val showExpandedMeta = cardHeight >= 75.dp
+    val isUltraCompact = cardHeight < 36.dp
+    val showExpandedMeta = cardHeight >= 66.dp
+    val cornerRadius = if (isUltraCompact) 7.dp else 10.dp
+    val verticalPadding = when {
+        cardHeight < 24.dp -> 0.dp
+        isUltraCompact -> 1.dp
+        else -> 2.dp
+    }
 
     Surface(
-        shape = RoundedCornerShape(10.dp),
+        shape = RoundedCornerShape(cornerRadius),
         color = statusColor.copy(alpha = if (isDark) 0.18f else 0.12f),
         border = BorderStroke(
             width = if (isOverdue) 1.5.dp else 1.dp,
             color = if (isOverdue) MaterialTheme.colorScheme.error else statusColor.copy(alpha = 0.45f)
         ),
         modifier = modifier
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(cornerRadius))
             .clickable(onClick = onClick)
     ) {
         Column(
@@ -984,8 +990,8 @@ private fun TimelineTaskCard(
                 .padding(
                     start = if (isUltraCompact) 8.dp else 9.dp,
                     end = if (isUltraCompact) 6.dp else 8.dp,
-                    top = if (isUltraCompact) 1.dp else 4.dp,
-                    bottom = if (isUltraCompact) 1.dp else 4.dp
+                    top = verticalPadding,
+                    bottom = verticalPadding
                 ),
             verticalArrangement = Arrangement.Center
         ) {
