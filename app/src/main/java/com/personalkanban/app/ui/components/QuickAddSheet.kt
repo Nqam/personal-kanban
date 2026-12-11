@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -39,6 +40,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -148,8 +150,9 @@ fun QuickAddBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 14.dp)
-                .imePadding(),
+                .verticalScroll(rememberScrollState())
+                .imePadding()
+                .padding(horizontal = 20.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
@@ -243,7 +246,10 @@ fun QuickAddBottomSheet(
                     selected = showPriorityRow || priority != TaskPriority.MEDIUM,
                     onClick = {
                         showPriorityRow = !showPriorityRow
-                        if (showPriorityRow) showStatusRow = false
+                        if (showPriorityRow) {
+                            showStatusRow = false
+                            showDurationRow = false
+                        }
                     },
                     label = { Text(priority.displayName) },
                     leadingIcon = { Icon(Icons.Outlined.Flag, null, Modifier.height(16.dp)) }
@@ -253,7 +259,10 @@ fun QuickAddBottomSheet(
                     selected = showStatusRow || status != TaskStatus.TODO,
                     onClick = {
                         showStatusRow = !showStatusRow
-                        if (showStatusRow) showPriorityRow = false
+                        if (showStatusRow) {
+                            showPriorityRow = false
+                            showDurationRow = false
+                        }
                     },
                     label = { Text(status.displayName) },
                     leadingIcon = { Icon(Icons.Outlined.SwapHoriz, null, Modifier.height(16.dp)) }
@@ -437,6 +446,27 @@ fun QuickAddBottomSheet(
                 )
             }
 
+            if (attachmentUris.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    attachmentUris.forEachIndexed { index, uri ->
+                        val labelText = uri.lastPathSegment?.substringAfterLast('/')?.take(18)?.ifBlank { null }
+                            ?: "Файл #${index + 1}"
+                        InputChip(
+                            selected = true,
+                            onClick = {
+                                attachmentUris = attachmentUris.filterIndexed { i, _ -> i != index }
+                            },
+                            label = { Text("$labelText ×") }
+                        )
+                    }
+                }
+            }
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -491,9 +521,12 @@ fun QuickAddBottomSheet(
     if (showDatePicker) {
         TaskDatePickerDialog(
             initialMillis = dueAt,
-            onDateSelected = { picked ->
-                dueAt = DateTimeFormatters.endOfDayMillis(picked)
-                hasTime = false
+            onDateSelected = { pickedDate ->
+                dueAt = DateTimeFormatters.applyDatePreservingTime(
+                    existingDueAt = dueAt,
+                    hasTime = hasTime,
+                    newDate = pickedDate
+                )
             },
             onClear = {
                 dueAt = null
@@ -506,10 +539,17 @@ fun QuickAddBottomSheet(
     if (showTimePicker) {
         TaskTimePickerDialog(
             initialMillis = dueAt,
+            hasTime = hasTime,
             onTimeSelected = { hour, minute ->
                 val base = dueAt ?: System.currentTimeMillis()
                 dueAt = DateTimeFormatters.combineDateAndTime(base, hour, minute)
                 hasTime = true
+            },
+            onClearTime = {
+                dueAt?.let { existing ->
+                    dueAt = DateTimeFormatters.endOfDayMillis(existing)
+                    hasTime = false
+                }
             },
             onDismiss = { showTimePicker = false }
         )

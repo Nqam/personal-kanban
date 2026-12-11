@@ -30,6 +30,7 @@ import com.personalkanban.app.domain.model.TaskPriority
 import com.personalkanban.app.domain.model.TaskStatus
 import com.personalkanban.app.domain.model.TaskViewTab
 import com.personalkanban.app.notification.ReminderScheduler
+import com.personalkanban.app.ui.components.DateTimeFormatters
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -160,7 +161,7 @@ class MainViewModel @Inject constructor(
         val filtered = TaskFilterEngine.filterAndSort(tasks, filter, commentsMap, now)
         val allPlanningTasks = TaskFilterEngine.filterAndSort(
             tasks,
-            filter.copy(selectedTab = TaskViewTab.ALL),
+            filter.copy(selectedTab = TaskViewTab.ALL, dueDateFilter = DueDateFilter.ALL),
             commentsMap,
             now
         )
@@ -244,7 +245,15 @@ class MainViewModel @Inject constructor(
     fun quickCreateInline(title: String) {
         if (title.isBlank()) return
         viewModelScope.launch {
-            taskRepository.createTask(title = title)
+            if (mainModeFlow.value == MainMode.PLANNING) {
+                taskRepository.createTask(
+                    title = title,
+                    dueAt = DateTimeFormatters.endOfDayMillis(planningDateFlow.value),
+                    hasTime = false
+                )
+            } else {
+                taskRepository.createTask(title = title)
+            }
         }
     }
 

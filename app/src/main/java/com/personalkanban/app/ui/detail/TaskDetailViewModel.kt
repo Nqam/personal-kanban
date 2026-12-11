@@ -10,11 +10,13 @@ import com.personalkanban.app.domain.model.Epic
 import com.personalkanban.app.domain.model.TaskComment
 import com.personalkanban.app.domain.model.TaskItem
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 data class TaskDetailUiState(
@@ -45,12 +47,19 @@ class TaskDetailViewModel @Inject constructor(
         initialValue = TaskDetailUiState()
     )
 
-    fun saveTask(updated: TaskItem, pendingComment: String? = null) {
+    fun saveTask(
+        updated: TaskItem,
+        pendingComment: String? = null,
+        onDone: (() -> Unit)? = null
+    ) {
         viewModelScope.launch {
-            taskRepository.updateTask(updated)
-            if (!pendingComment.isNullOrBlank()) {
-                taskRepository.addComment(taskId, pendingComment)
+            withContext(NonCancellable) {
+                taskRepository.updateTask(updated)
+                if (!pendingComment.isNullOrBlank()) {
+                    taskRepository.addComment(taskId, pendingComment)
+                }
             }
+            onDone?.invoke()
         }
     }
 
@@ -93,14 +102,18 @@ class TaskDetailViewModel @Inject constructor(
 
     fun archiveTask(onDone: () -> Unit) {
         viewModelScope.launch {
-            taskRepository.archiveTask(taskId, true)
+            withContext(NonCancellable) {
+                taskRepository.archiveTask(taskId, true)
+            }
             onDone()
         }
     }
 
     fun deleteTask(onDone: () -> Unit) {
         viewModelScope.launch {
-            taskRepository.softDeleteTask(taskId)
+            withContext(NonCancellable) {
+                taskRepository.softDeleteTask(taskId)
+            }
             onDone()
         }
     }

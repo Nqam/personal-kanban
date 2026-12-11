@@ -9,7 +9,6 @@ import androidx.compose.runtime.key
 import androidx.core.content.FileProvider
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -94,6 +93,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.personalkanban.app.data.repository.ConflictResolutionChoice
@@ -110,6 +110,7 @@ import com.personalkanban.app.ui.components.OpenGoogleDriveDocument
 import com.personalkanban.app.ui.components.QuickAddBottomSheet
 import com.personalkanban.app.ui.planning.PlanningView
 import com.personalkanban.app.ui.components.TaskCard
+import com.personalkanban.app.ui.theme.LocalIsDarkTheme
 import com.personalkanban.app.ui.theme.accentColor
 import kotlinx.coroutines.launch
 
@@ -220,7 +221,7 @@ fun MainScreen(
     }
 
     val isSelectionMode = state.selectedTaskIds.isNotEmpty()
-    val isDark = isSystemInDarkTheme()
+    val isDark = LocalIsDarkTheme.current
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -306,13 +307,27 @@ fun MainScreen(
                     FilterChip(
                         selected = isAllTasks,
                         onClick = { viewModel.setMainMode(MainMode.ALL_TASKS) },
-                        label = { Text("Все задачи") },
+                        label = {
+                            Text(
+                                text = "Все задачи",
+                                maxLines = 1,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        },
                         modifier = Modifier.weight(1f)
                     )
                     FilterChip(
                         selected = !isAllTasks,
                         onClick = { viewModel.setMainMode(MainMode.PLANNING) },
-                        label = { Text("Планирование") },
+                        label = {
+                            Text(
+                                text = "Планирование",
+                                maxLines = 1,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        },
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -494,8 +509,13 @@ fun MainScreen(
 
                         FloatingActionButton(
                             onClick = {
-                                quickAddInitialDueAt = null
-                                quickAddInitialHasTime = false
+                                if (state.mainMode == MainMode.PLANNING) {
+                                    quickAddInitialDueAt = DateTimeFormatters.endOfDayMillis(state.planningDate)
+                                    quickAddInitialHasTime = false
+                                } else {
+                                    quickAddInitialDueAt = null
+                                    quickAddInitialHasTime = false
+                                }
                                 showQuickAddSheet = true
                             },
                             shape = CircleShape,

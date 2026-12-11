@@ -2,6 +2,7 @@ package com.personalkanban.app.ui.detail
 
 import android.content.Intent
 import android.graphics.BitmapFactory
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -72,6 +73,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.personalkanban.app.domain.model.DurationPresets
 import com.personalkanban.app.domain.model.TaskComment
+import com.personalkanban.app.domain.model.TaskItem
 import com.personalkanban.app.domain.model.TaskPriority
 import com.personalkanban.app.domain.model.TaskStatus
 import com.personalkanban.app.ui.components.DateTimeFormatters
@@ -125,6 +127,7 @@ fun TaskDetailScreen(
 
     var showDatePicker by remember { mutableStateOf(false) }
     var showTimePicker by remember { mutableStateOf(false) }
+    var showDeleteConfirm by remember { mutableStateOf(false) }
     val context = LocalContext.current
 
     val pickPhotoLauncher = rememberLauncherForActivityResult(
@@ -139,16 +142,47 @@ fun TaskDetailScreen(
         if (uri != null) viewModel.addAttachment(uri)
     }
 
-    fun currentDraftTask() = task.copy(
-        title = title.ifBlank { task.title },
-        description = description,
-        customerName = customerName.takeIf { it.isNotBlank() },
-        epicName = epicName.takeIf { it.isNotBlank() }
-    )
+    fun currentDraftTask(): TaskItem {
+        val cleanPendingLabel = newLabel.trim().removePrefix("#")
+        val nextLabels = if (cleanPendingLabel.isNotEmpty()) {
+            (task.labels + cleanPendingLabel).distinct()
+        } else {
+            task.labels
+        }
+        return task.copy(
+            title = title.ifBlank { task.title },
+            description = description,
+            customerName = customerName.takeIf { it.isNotBlank() },
+            epicName = epicName.takeIf { it.isNotBlank() },
+            labels = nextLabels
+        )
+    }
 
-    LaunchedEffect(task.title, task.description, task.customerName, task.epicName) {
-        if (title != task.title && title.isEmpty()) title = task.title
-        if (description != task.description && description.isEmpty()) description = task.description
+    fun saveChangesAndExit(forceSave: Boolean) {
+        val cleanPendingLabel = newLabel.trim().removePrefix("#")
+        val hasChanges = title != task.title ||
+            description != task.description ||
+            customerName != task.customerName.orEmpty() ||
+            epicName != task.epicName.orEmpty() ||
+            cleanPendingLabel.isNotEmpty() ||
+            newComment.isNotBlank()
+        if ((forceSave || hasChanges) && title.isNotBlank()) {
+            val draft = currentDraftTask()
+            val pending = newComment.takeIf { it.isNotBlank() }
+            newComment = ""
+            newLabel = ""
+            viewModel.saveTask(
+                updated = draft,
+                pendingComment = pending,
+                onDone = onBack
+            )
+        } else {
+            onBack()
+        }
+    }
+
+    BackHandler {
+        saveChangesAndExit(forceSave = false)
     }
 
     Scaffold(
@@ -156,21 +190,7 @@ fun TaskDetailScreen(
             TopAppBar(
                 title = { Text("Детали задачи") },
                 navigationIcon = {
-                    IconButton(onClick = {
-                        if (title.isNotBlank() && (title != task.title || description != task.description || customerName != task.customerName.orEmpty() || epicName != task.epicName.orEmpty() || newComment.isNotBlank())) {
-                            viewModel.saveTask(
-                                task.copy(
-                                    title = title,
-                                    description = description,
-                                    customerName = customerName.takeIf { it.isNotBlank() },
-                                    epicName = epicName.takeIf { it.isNotBlank() }
-                                ),
-                                pendingComment = newComment.takeIf { it.isNotBlank() }
-                            )
-                            newComment = ""
-                        }
-                        onBack()
-                    }) {
+                    IconButton(onClick = { saveChangesAndExit(forceSave = false) }) {
                         Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Назад")
                     }
                 },
@@ -183,7 +203,7 @@ fun TaskDetailScreen(
                     IconButton(onClick = { viewModel.archiveTask(onBack) }) {
                         Icon(Icons.Outlined.Archive, contentDescription = "В архив")
                     }
-                    IconButton(onClick = { viewModel.deleteTask(onBack) }) {
+                    IconButton(onClick = { showDeleteConfirm = true }) {
                         Icon(
                             Icons.Outlined.DeleteOutline,
                             contentDescription = "Удалить",
@@ -426,21 +446,8 @@ fun TaskDetailScreen(
             }
 
             Button(
-                onClick = {
-                    if (title.isNotBlank()) {
-                        viewModel.saveTask(
-                            task.copy(
-                                title = title,
-                                description = description,
-                                customerName = customerName.takeIf { it.isNotBlank() },
-                                epicName = epicName.takeIf { it.isNotBlank() }
-                            ),
-                            pendingComment = newComment.takeIf { it.isNotBlank() }
-                        )
-                        newComment = ""
-                        onBack()
-                    }
-                },
+                onClick = { saveChangesAndExit(forceSave = true) },
+                enabled = title.isNotBlank(),
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -668,16 +675,20 @@ fun TaskDetailScreen(
     if (showDatePicker) {
         TaskDatePickerDialog(
             initialMillis = task.dueAt,
-            onDateSelected = { picked ->
+            onDateSelected = { pickedDate ->
                 viewModel.saveTask(
-                    task.copy(
-                        dueAt = DateTimeFormatters.endOfDayMillis(picked),
-                        hasTime = false
+                    currentDraftTask().copy(
+                        dueAt = DateTimeFormatters.applyDatePreservingTime(
+                            existingDueAt = task.dueAt,
+                            hasTime = task.hasTime,
+                            newDate = pickedDate
+                        ),
+                        hasTime = task.hasTime
                     )
                 )
             },
             onClear = {
-                viewModel.saveTask(task.copy(dueAt = null, hasTime = false))
+                viewModel.saveTask(currentDraftTask().copy(dueAt = null, hasTime = false))
             },
             onDismiss = { showDatePicker = false }
         )
@@ -686,16 +697,48 @@ fun TaskDetailScreen(
     if (showTimePicker) {
         TaskTimePickerDialog(
             initialMillis = task.dueAt,
+            hasTime = task.hasTime,
             onTimeSelected = { hour, minute ->
                 val base = task.dueAt ?: System.currentTimeMillis()
                 viewModel.saveTask(
-                    task.copy(
+                    currentDraftTask().copy(
                         dueAt = DateTimeFormatters.combineDateAndTime(base, hour, minute),
                         hasTime = true
                     )
                 )
             },
+            onClearTime = {
+                task.dueAt?.let { existing ->
+                    viewModel.saveTask(
+                        currentDraftTask().copy(
+                            dueAt = DateTimeFormatters.endOfDayMillis(existing),
+                            hasTime = false
+                        )
+                    )
+                }
+            },
             onDismiss = { showTimePicker = false }
+        )
+    }
+
+    if (showDeleteConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDeleteConfirm = false },
+            title = { Text("Удалить задачу?") },
+            text = { Text("Переместить «${task.title}» в корзину?") },
+            confirmButton = {
+                Button(onClick = {
+                    showDeleteConfirm = false
+                    viewModel.deleteTask(onBack)
+                }) {
+                    Text("В корзину")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteConfirm = false }) {
+                    Text("Отмена")
+                }
+            }
         )
     }
 

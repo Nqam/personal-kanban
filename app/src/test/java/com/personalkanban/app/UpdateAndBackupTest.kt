@@ -2,9 +2,11 @@ package com.personalkanban.app
 
 import com.personalkanban.app.data.local.TaskSnapshotDto
 import com.personalkanban.app.data.remote.BackupCommentDto
+import com.personalkanban.app.data.remote.BackupEpicDto
 import com.personalkanban.app.data.remote.BackupPayload
 import com.personalkanban.app.data.remote.GitHubUpdateService
 import com.personalkanban.app.domain.model.TaskStatus
+import com.personalkanban.app.ui.components.DateTimeFormatters
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
@@ -12,6 +14,9 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 
 class UpdateAndBackupTest {
 
@@ -70,5 +75,50 @@ class UpdateAndBackupTest {
         assertEquals(TaskStatus.IN_PROGRESS, parsed[2].status)
         assertEquals(TaskStatus.IN_PROGRESS, parsed[3].status)
         assertEquals(TaskStatus.DONE, parsed[4].status)
+    }
+
+    @Test
+    fun `utc date picker round-trip preserves exact calendar date across positive and negative timezones`() {
+        val targetDate = LocalDate.of(2026, 12, 15)
+        listOf(ZoneId.of("Europe/Moscow"), ZoneId.of("America/New_York")).forEach { zone ->
+            val localEndOfDay = DateTimeFormatters.endOfDayMillis(targetDate, zone)
+            val utcPickerMillis = DateTimeFormatters.localDateToUtcPickerMillis(localEndOfDay, zone)
+            val decoded = DateTimeFormatters.utcPickerMillisToLocalDate(utcPickerMillis)
+            assertEquals(targetDate, decoded)
+        }
+    }
+
+    @Test
+    fun `applyDatePreservingTime keeps hour and minute when hasTime is true`() {
+        val zone = ZoneId.of("Europe/Moscow")
+        val initial = LocalDate.of(2026, 12, 11).atTime(14, 30).atZone(zone).toInstant().toEpochMilli()
+        val movedDate = LocalDate.of(2026, 12, 20)
+
+        val updated = DateTimeFormatters.applyDatePreservingTime(initial, hasTime = true, newDate = movedDate, zone = zone)
+        val zdt = Instant.ofEpochMilli(updated).atZone(zone)
+        assertEquals(movedDate, zdt.toLocalDate())
+        assertEquals(14, zdt.hour)
+        assertEquals(30, zdt.minute)
+    }
+
+    @Test
+    fun `backup payload round-trips epics and defaults to empty list for older backups`() {
+        val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+        val payloadWithEpics = BackupPayload(
+            exportedAt = 1000L,
+            appVersionName = "1.0.26",
+            tasks = emptyList(),
+            comments = emptyList(),
+            customers = emptyList(),
+            epics = listOf(BackupEpicDto(id = "e1", name = "Work", createdAt = 100L, updatedAt = 100L))
+        )
+        val encoded = json.encodeToString(BackupPayload.serializer(), payloadWithEpics)
+        val decoded = json.decodeFromString(BackupPayload.serializer(), encoded)
+        assertEquals(1, decoded.epics.size)
+        assertEquals("Work", decoded.epics.first().name)
+
+        val oldJson = """{"exportedAt":1000,"appVersionName":"1.0.25","tasks":[],"comments":[],"customers":[]}"""
+        val decodedOld = json.decodeFromString(BackupPayload.serializer(), oldJson)
+        assertTrue(decodedOld.epics.isEmpty())
     }
 }

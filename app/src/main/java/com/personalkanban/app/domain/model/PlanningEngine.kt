@@ -31,7 +31,8 @@ sealed class WeekTimelineEntry {
     data class TaskEntry(
         val task: TaskItem,
         val startMin: Int,
-        val endMin: Int
+        val endMin: Int,
+        val isOverlapping: Boolean = false
     ) : WeekTimelineEntry()
 
     data class GapEntry(
@@ -71,10 +72,10 @@ object PlanningEngine {
 
         val intervals = timed.map { task ->
             val zdt = Instant.ofEpochMilli(task.dueAt!!).atZone(zoneId)
-            val start = zdt.hour * 60 + zdt.minute
+            val start = (zdt.hour * 60 + zdt.minute).coerceIn(0, 24 * 60 - 1)
             val duration = task.durationMinutes.coerceIn(15, 720)
-            val end = (start + duration).coerceAtMost(24 * 60)
-            RawInterval(task, start, end.coerceAtLeast(start + 15))
+            val end = (start + duration).coerceIn(start + 1, 24 * 60)
+            RawInterval(task, start, end)
         }.sortedWith(
             compareBy<RawInterval> { it.startMin }
                 .thenByDescending { it.endMin - it.startMin }
@@ -142,12 +143,16 @@ object PlanningEngine {
             .filter { it.hasTime && it.dueAt != null }
             .map { task ->
                 val zdt = Instant.ofEpochMilli(task.dueAt!!).atZone(zoneId)
-                val start = zdt.hour * 60 + zdt.minute
+                val start = (zdt.hour * 60 + zdt.minute).coerceIn(0, 24 * 60 - 1)
                 val duration = task.durationMinutes.coerceIn(15, 720)
-                val end = (start + duration).coerceAtMost(24 * 60)
+                val end = (start + duration).coerceIn(start + 1, 24 * 60)
                 Triple(task, start, end)
             }
-            .sortedBy { it.second }
+            .sortedWith(
+                compareBy<Triple<TaskItem, Int, Int>> { it.second }
+                    .thenByDescending { it.third }
+                    .thenByDescending { it.first.priority.weight }
+            )
 
         val entries = mutableListOf<WeekTimelineEntry>()
         var maxEndSoFar: Int? = null
@@ -157,11 +162,36 @@ object PlanningEngine {
             if (prevEnd != null && start - prevEnd >= minGapMinutes) {
                 entries.add(WeekTimelineEntry.GapEntry(WeekGap(prevEnd, start)))
             }
-            entries.add(WeekTimelineEntry.TaskEntry(task, start, end))
+            val overlapping = prevEnd != null && start < prevEnd
+            entries.add(WeekTimelineEntry.TaskEntry(task, start, end, isOverlapping = overlapping))
             maxEndSoFar = if (prevEnd == null) end else maxOf(prevEnd, end)
         }
 
         return allDay to entries
+    }
+
+    fun sortDayTasks(
+        tasksForDay: List<TaskItem>,
+        zoneId: ZoneId = ZoneId.systemDefault()
+    ): List<TaskItem> {
+        val allDay = tasksForDay
+            .filter { !it.hasTime || it.dueAt == null }
+            .sortedByDescending { it.priority.weight }
+        val timed = tasksForDay
+            .filter { it.hasTime && it.dueAt != null }
+            .sortedWith(
+                compareBy<TaskItem> {
+                    val zdt = Instant.ofEpochMilli(it.dueAt!!).atZone(zoneId)
+                    zdt.hour * 60 + zdt.minute
+                }.thenByDescending { it.priority.weight }
+            )
+        return allDay + timed
+    }
+
+    fun unscheduledTasks(tasks: List<TaskItem>): List<TaskItem> {
+        return tasks.filter {
+            !it.isDeleted && !it.isArchived && it.dueAt == null && it.status != TaskStatus.DONE
+        }
     }
 
     fun weekDaysFor(anchorDate: LocalDate): List<LocalDate> {

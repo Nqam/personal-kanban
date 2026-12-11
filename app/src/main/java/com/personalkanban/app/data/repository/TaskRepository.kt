@@ -116,7 +116,7 @@ class TaskRepository @Inject constructor(
             priority = priority,
             dueAt = dueAt,
             hasTime = hasTime,
-            durationMinutes = durationMinutes,
+            durationMinutes = durationMinutes.coerceIn(15, 720),
             customerId = customerId,
             customerName = trimmedCustomer,
             epicName = trimmedEpic,
@@ -155,6 +155,7 @@ class TaskRepository @Inject constructor(
         val toSave = updated.copy(
             title = updated.title.trim(),
             description = updated.description.trim(),
+            durationMinutes = updated.durationMinutes.coerceIn(15, 720),
             customerId = customerId,
             customerName = trimmedCustomer,
             epicName = trimmedEpic,
@@ -438,6 +439,7 @@ class TaskRepository @Inject constructor(
         val tasks = taskDao.getAllTasksIncludingDeleted().map { it.toDomain().toSnapshotDto() }
         val comments = commentDao.getAllCommentsIncludingDeleted().map { it.toDomain().toBackupDto() }
         val customers = customerDao.getAllCustomersIncludingDeleted().map { it.toDomain().toBackupDto() }
+        val epics = epicDao.getAllEpicsIncludingDeleted().map { it.toDomain().toBackupDto() }
         val checksum = BackupPayload.computeDataChecksum(tasks, comments, customers, json)
         val payload = BackupPayload(
             exportedAt = System.currentTimeMillis(),
@@ -445,7 +447,8 @@ class TaskRepository @Inject constructor(
             tasks = tasks,
             comments = comments,
             customers = customers,
-            checksumSha256 = checksum
+            checksumSha256 = checksum,
+            epics = epics
         )
         return json.encodeToString(BackupPayload.serializer(), payload)
     }
@@ -463,11 +466,14 @@ class TaskRepository @Inject constructor(
             .map { it.toDomain() }
             .filter { !it.isDeleted }
         val dateFmt = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
+        val dateOnlyFmt = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
         val sb = StringBuilder()
         sb.appendLine("ID,Title,Status,Priority,Customer,Epic,DueAt,DurationMin,Labels,CreatedAt,CompletedAt,Archived")
         tasks.forEach { t ->
             fun esc(s: String?) = "\"${(s ?: "").replace("\"", "\"\"")}\""
-            val dueStr = t.dueAt?.let { dateFmt.format(Date(it)) } ?: ""
+            val dueStr = t.dueAt?.let {
+                if (t.hasTime) dateFmt.format(Date(it)) else dateOnlyFmt.format(Date(it))
+            } ?: ""
             val createdStr = dateFmt.format(Date(t.createdAt))
             val completedStr = t.completedAt?.let { dateFmt.format(Date(it)) } ?: ""
             sb.appendLine(
@@ -503,6 +509,9 @@ class TaskRepository @Inject constructor(
         taskDao.upsertTasks(payload.tasks.map { it.toDomain().toEntity() })
         commentDao.upsertComments(payload.comments.map { it.toDomain().toEntity() })
         customerDao.upsertCustomers(payload.customers.map { it.toDomain().toEntity() })
+        if (payload.epics.isNotEmpty()) {
+            epicDao.upsertEpics(payload.epics.map { it.toDomain().toEntity() })
+        }
         val now = System.currentTimeMillis()
         payload.tasks.forEach { dto ->
             dto.customerName?.trim()?.takeIf { it.isNotEmpty() }?.let { ensureCustomerExists(it, now) }

@@ -6,7 +6,8 @@ data class SyncMergeResult(
     val mergedTasks: List<TaskItem>,
     val mergedComments: List<TaskComment>,
     val mergedCustomers: List<Customer>,
-    val conflicts: List<SyncConflict>
+    val conflicts: List<SyncConflict>,
+    val mergedEpics: List<Epic> = emptyList()
 )
 
 object SyncMergeEngine {
@@ -18,17 +19,21 @@ object SyncMergeEngine {
         remoteComments: List<TaskComment>,
         localCustomers: List<Customer>,
         remoteCustomers: List<Customer>,
-        syncTimestamp: Long = System.currentTimeMillis()
+        syncTimestamp: Long = System.currentTimeMillis(),
+        localEpics: List<Epic> = emptyList(),
+        remoteEpics: List<Epic> = emptyList()
     ): SyncMergeResult {
         val conflicts = mutableListOf<SyncConflict>()
         val mergedTasks = mergeTasks(localTasks, remoteTasks, syncTimestamp, conflicts)
         val mergedComments = mergeComments(localComments, remoteComments, syncTimestamp)
         val mergedCustomers = mergeCustomers(localCustomers, remoteCustomers)
+        val mergedEpics = mergeEpics(localEpics, remoteEpics)
         return SyncMergeResult(
             mergedTasks = mergedTasks,
             mergedComments = mergedComments,
             mergedCustomers = mergedCustomers,
-            conflicts = conflicts
+            conflicts = conflicts,
+            mergedEpics = mergedEpics
         )
     }
 
@@ -114,8 +119,11 @@ object SyncMergeEngine {
         if (local.status != remote.status) conflictFields += "Статус"
         if (local.priority != remote.priority) conflictFields += "Приоритет"
         if (local.dueAt != remote.dueAt || local.hasTime != remote.hasTime) conflictFields += "Срок"
+        if (local.durationMinutes != remote.durationMinutes) conflictFields += "Длительность"
         if (local.customerName != remote.customerName) conflictFields += "Заказчик"
+        if (local.epicName != remote.epicName) conflictFields += "Тематика"
         if (local.labels != remote.labels) conflictFields += "Метки"
+        if (local.reminderEnabled != remote.reminderEnabled) conflictFields += "Напоминание"
         if (local.isArchived != remote.isArchived) conflictFields += "Архив"
 
         if (conflictFields.isEmpty()) {
@@ -176,6 +184,26 @@ object SyncMergeEngine {
     ): List<Customer> {
         val localMap = localCustomers.associateBy { it.id }
         val remoteMap = remoteCustomers.associateBy { it.id }
+        val allIds = (localMap.keys + remoteMap.keys).distinct()
+
+        return allIds.map { id ->
+            val local = localMap[id]
+            val remote = remoteMap[id]
+            when {
+                local != null && remote == null -> local
+                local == null && remote != null -> remote
+                local != null && remote != null -> if (local.updatedAt >= remote.updatedAt) local else remote
+                else -> error("Unreachable")
+            }
+        }
+    }
+
+    private fun mergeEpics(
+        localEpics: List<Epic>,
+        remoteEpics: List<Epic>
+    ): List<Epic> {
+        val localMap = localEpics.associateBy { it.id }
+        val remoteMap = remoteEpics.associateBy { it.id }
         val allIds = (localMap.keys + remoteMap.keys).distinct()
 
         return allIds.map { id ->

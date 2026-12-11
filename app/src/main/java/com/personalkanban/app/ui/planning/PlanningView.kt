@@ -5,7 +5,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -31,6 +30,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -42,7 +43,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -64,8 +69,11 @@ import com.personalkanban.app.domain.model.TaskFilterEngine
 import com.personalkanban.app.domain.model.TaskItem
 import com.personalkanban.app.domain.model.TaskStatus
 import com.personalkanban.app.domain.model.WeekTimelineEntry
+import com.personalkanban.app.ui.theme.LocalIsDarkTheme
 import com.personalkanban.app.ui.theme.accentColor
 import com.personalkanban.app.ui.theme.color
+import kotlinx.coroutines.delay
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.YearMonth
@@ -74,7 +82,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 private val ruLocale = Locale("ru", "RU")
-private val HOUR_HEIGHT_DP = 64.dp
+private val HOUR_HEIGHT_DP = 88.dp
 
 @Composable
 fun PlanningView(
@@ -88,8 +96,17 @@ fun PlanningView(
     modifier: Modifier = Modifier
 ) {
     val zone = remember { ZoneId.systemDefault() }
-    val tasksMap = remember(tasks) { PlanningEngine.tasksByDate(tasks, zone) }
-    val today = remember { LocalDate.now(zone) }
+    var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(60_000L)
+            nowMillis = System.currentTimeMillis()
+        }
+    }
+    val today = remember(nowMillis, zone) { Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate() }
+    val tasksMap = remember(tasks, zone) { PlanningEngine.tasksByDate(tasks, zone) }
+    val unscheduled = remember(tasks) { PlanningEngine.unscheduledTasks(tasks) }
+    var showUnscheduled by remember { mutableStateOf(false) }
 
     Column(modifier = modifier.fillMaxSize()) {
         // Range switcher (Сегодня / Неделя / Месяц)
@@ -103,7 +120,14 @@ fun PlanningView(
                 FilterChip(
                     selected = planningRange == range,
                     onClick = { onSelectRange(range) },
-                    label = { Text(range.displayName) },
+                    label = {
+                        Text(
+                            text = range.displayName,
+                            maxLines = 1,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    },
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -133,6 +157,55 @@ fun PlanningView(
             onToday = { onSelectDate(today) }
         )
 
+        if (unscheduled.isNotEmpty()) {
+            val isDark = LocalIsDarkTheme.current
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { showUnscheduled = !showUnscheduled }
+                            .padding(horizontal = 16.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "Без срока (${unscheduled.size})",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Icon(
+                            imageVector = if (showUnscheduled) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                            contentDescription = if (showUnscheduled) "Свернуть" else "Развернуть",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    if (showUnscheduled) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                                .padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            unscheduled.forEach { task ->
+                                AllDayTaskPill(
+                                    task = task,
+                                    isDark = isDark,
+                                    nowMillis = nowMillis,
+                                    onClick = { onOpenTask(task.id) }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
         when (planningRange) {
@@ -140,6 +213,7 @@ fun PlanningView(
                 DayTimelineView(
                     date = selectedDate,
                     today = today,
+                    nowMillis = nowMillis,
                     tasksForDay = tasksMap[selectedDate].orEmpty(),
                     zone = zone,
                     onOpenTask = onOpenTask,
@@ -150,6 +224,7 @@ fun PlanningView(
                 WeekScheduleView(
                     anchorDate = selectedDate,
                     today = today,
+                    nowMillis = nowMillis,
                     tasksMap = tasksMap,
                     zone = zone,
                     onSelectDayForDetail = { day ->
@@ -164,6 +239,7 @@ fun PlanningView(
                 MonthHeatmapView(
                     selectedDate = selectedDate,
                     today = today,
+                    nowMillis = nowMillis,
                     tasksMap = tasksMap,
                     zone = zone,
                     onSelectDate = onSelectDate,
@@ -252,12 +328,13 @@ private fun PeriodNavigator(
 private fun DayTimelineView(
     date: LocalDate,
     today: LocalDate,
+    nowMillis: Long,
     tasksForDay: List<TaskItem>,
     zone: ZoneId,
     onOpenTask: (String) -> Unit,
     onQuickAddAt: (Long, Boolean) -> Unit
 ) {
-    val isDark = isSystemInDarkTheme()
+    val isDark = LocalIsDarkTheme.current
     val timelineData = remember(tasksForDay) { PlanningEngine.layoutDayTimeline(tasksForDay, zone) }
     val scrollState = rememberScrollState()
     val density = LocalDensity.current
@@ -289,7 +366,12 @@ private fun DayTimelineView(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     timelineData.allDayTasks.forEach { task ->
-                        AllDayTaskPill(task = task, isDark = isDark, onClick = { onOpenTask(task.id) })
+                        AllDayTaskPill(
+                            task = task,
+                            isDark = isDark,
+                            nowMillis = nowMillis,
+                            onClick = { onOpenTask(task.id) }
+                        )
                     }
                 }
             }
@@ -341,13 +423,13 @@ private fun DayTimelineView(
 
             // Current time red line
             if (date == today) {
-                val nowTime = LocalTime.now(zone)
+                val nowTime = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalTime()
                 val nowMinutes = nowTime.hour * 60 + nowTime.minute
                 val yOffset = HOUR_HEIGHT_DP * (nowMinutes / 60f)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .offset(y = yOffset - 4.dp)
+                        .offset(y = (yOffset - 4.dp).coerceAtLeast(0.dp))
                         .padding(start = 46.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -377,19 +459,24 @@ private fun DayTimelineView(
                 timelineData.timedBlocks.forEach { block ->
                     val yOffset = HOUR_HEIGHT_DP * (block.startMinuteOfDay / 60f)
                     val durationHours = (block.endMinuteOfDay - block.startMinuteOfDay) / 60f
-                    val blockHeight = (HOUR_HEIGHT_DP * durationHours).coerceAtLeast(28.dp)
+                    val rawHeight = HOUR_HEIGHT_DP * durationHours
+                    val maxAllowedHeight = (totalHeight - yOffset).coerceAtLeast(18.dp)
+                    val blockHeight = (rawHeight - 2.dp).coerceIn(18.dp, maxAllowedHeight)
                     val colWidth = totalWidth / block.totalColumns
                     val xOffset = colWidth * block.columnIndex
+                    val cardWidth = (colWidth - 2.dp).coerceAtLeast(12.dp)
 
                     TimelineTaskCard(
                         task = block.task,
                         startMin = block.startMinuteOfDay,
                         endMin = block.endMinuteOfDay,
+                        cardHeight = blockHeight,
                         isDark = isDark,
+                        nowMillis = nowMillis,
                         onClick = { onOpenTask(block.task.id) },
                         modifier = Modifier
                             .offset(x = xOffset, y = yOffset)
-                            .width((colWidth - 4.dp).coerceAtLeast(48.dp))
+                            .width(cardWidth)
                             .height(blockHeight)
                     )
                 }
@@ -402,13 +489,14 @@ private fun DayTimelineView(
 private fun WeekScheduleView(
     anchorDate: LocalDate,
     today: LocalDate,
+    nowMillis: Long,
     tasksMap: Map<LocalDate, List<TaskItem>>,
     zone: ZoneId,
     onSelectDayForDetail: (LocalDate) -> Unit,
     onOpenTask: (String) -> Unit,
     onQuickAddAt: (Long, Boolean) -> Unit
 ) {
-    val isDark = isSystemInDarkTheme()
+    val isDark = LocalIsDarkTheme.current
     val weekDays = remember(anchorDate) { PlanningEngine.weekDaysFor(anchorDate) }
     val dayFmt = remember { DateTimeFormatter.ofPattern("EEE, d MMM", ruLocale) }
 
@@ -500,7 +588,12 @@ private fun WeekScheduleView(
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             allDay.forEach { task ->
-                                AllDayTaskPill(task = task, isDark = isDark, onClick = { onOpenTask(task.id) })
+                                AllDayTaskPill(
+                                    task = task,
+                                    isDark = isDark,
+                                    nowMillis = nowMillis,
+                                    onClick = { onOpenTask(task.id) }
+                                )
                             }
                         }
                     }
@@ -549,12 +642,15 @@ private fun WeekScheduleView(
                                     }
                                 }
                                 is WeekTimelineEntry.TaskEntry -> {
-                                    val proportionalHeight: Dp = (entry.task.durationMinutes * 0.85f).dp.coerceIn(42.dp, 148.dp)
+                                    val proportionalHeight: Dp = (26f + entry.task.durationMinutes * 0.65f).dp.coerceIn(36.dp, 184.dp)
                                     TimelineTaskCard(
                                         task = entry.task,
                                         startMin = entry.startMin,
                                         endMin = entry.endMin,
+                                        cardHeight = proportionalHeight,
                                         isDark = isDark,
+                                        nowMillis = nowMillis,
+                                        isOverlapping = entry.isOverlapping,
                                         onClick = { onOpenTask(entry.task.id) },
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -574,6 +670,7 @@ private fun WeekScheduleView(
 private fun MonthHeatmapView(
     selectedDate: LocalDate,
     today: LocalDate,
+    nowMillis: Long,
     tasksMap: Map<LocalDate, List<TaskItem>>,
     zone: ZoneId,
     onSelectDate: (LocalDate) -> Unit,
@@ -581,10 +678,12 @@ private fun MonthHeatmapView(
     onOpenTask: (String) -> Unit,
     onQuickAddForDay: (LocalDate) -> Unit
 ) {
-    val isDark = isSystemInDarkTheme()
+    val isDark = LocalIsDarkTheme.current
     val yearMonth = remember(selectedDate) { YearMonth.from(selectedDate) }
     val gridDays = remember(yearMonth) { PlanningEngine.monthGridDaysFor(yearMonth) }
-    val selectedDayTasks = tasksMap[selectedDate].orEmpty()
+    val selectedDayTasks = remember(tasksMap, selectedDate, zone) {
+        PlanningEngine.sortDayTasks(tasksMap[selectedDate].orEmpty(), zone)
+    }
     val dayHeaderFmt = remember { DateTimeFormatter.ofPattern("d MMMM", ruLocale) }
 
     Column(
@@ -620,7 +719,7 @@ private fun MonthHeatmapView(
                         val dayTasks = tasksMap[day].orEmpty()
                         val count = dayTasks.size
                         val level = PlanningEngine.workloadLevel(count)
-                        val hasOverdue = dayTasks.any { TaskFilterEngine.isOverdue(it) }
+                        val hasOverdue = dayTasks.any { TaskFilterEngine.isOverdue(it, nowMillis, zone) }
                         val isSelected = day == selectedDate
                         val isToday = day == today
                         val bgColor = workloadColor(level, isDark)
@@ -689,8 +788,12 @@ private fun MonthHeatmapView(
         ) {
             Text(
                 text = "Задачи на ${selectedDate.format(dayHeaderFmt)} (${selectedDayTasks.size})",
-                style = MaterialTheme.typography.titleSmall
+                style = MaterialTheme.typography.titleSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
             )
+            Spacer(Modifier.width(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 TextButton(onClick = { onOpenDay(selectedDate) }) {
                     Text("День")
@@ -720,12 +823,14 @@ private fun MonthHeatmapView(
                 } else null
 
                 if (dueTime != null) {
-                    val proportionalHeight = (task.durationMinutes * 0.8f).dp.coerceIn(42.dp, 130.dp)
+                    val proportionalHeight = (26f + task.durationMinutes * 0.65f).dp.coerceIn(36.dp, 184.dp)
                     TimelineTaskCard(
                         task = task,
                         startMin = dueTime.first,
                         endMin = dueTime.second,
+                        cardHeight = proportionalHeight,
                         isDark = isDark,
+                        nowMillis = nowMillis,
                         onClick = { onOpenTask(task.id) },
                         modifier = Modifier
                             .fillMaxWidth()
@@ -735,6 +840,7 @@ private fun MonthHeatmapView(
                     AllDayTaskPill(
                         task = task,
                         isDark = isDark,
+                        nowMillis = nowMillis,
                         onClick = { onOpenTask(task.id) },
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -801,14 +907,22 @@ private fun TimelineTaskCard(
     task: TaskItem,
     startMin: Int,
     endMin: Int,
+    cardHeight: Dp,
     isDark: Boolean,
+    nowMillis: Long,
+    isOverlapping: Boolean = false,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val priorityColor = task.priority.color(isDark)
     val statusColor = task.status.accentColor(isDark)
-    val isOverdue = remember(task.dueAt, task.hasTime, task.status) { TaskFilterEngine.isOverdue(task) }
-    val timeLabel = "${PlanningEngine.formatMinuteOfDay(startMin)}–${PlanningEngine.formatMinuteOfDay(endMin)}"
+    val isOverdue = remember(task.dueAt, task.hasTime, task.status, nowMillis) {
+        TaskFilterEngine.isOverdue(task, nowMillis)
+    }
+    val baseTimeLabel = "${PlanningEngine.formatMinuteOfDay(startMin)}–${PlanningEngine.formatMinuteOfDay(endMin)}"
+    val timeLabel = if (isOverlapping) "$baseTimeLabel · пересечение" else baseTimeLabel
+    val isUltraCompact = cardHeight < 34.dp
+    val showExpandedMeta = cardHeight >= 75.dp
 
     Surface(
         shape = RoundedCornerShape(10.dp),
@@ -830,7 +944,12 @@ private fun TimelineTaskCard(
                         size = Size(3.5.dp.toPx(), size.height)
                     )
                 }
-                .padding(start = 9.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+                .padding(
+                    start = if (isUltraCompact) 8.dp else 9.dp,
+                    end = if (isUltraCompact) 6.dp else 8.dp,
+                    top = if (isUltraCompact) 1.dp else 4.dp,
+                    bottom = if (isUltraCompact) 1.dp else 4.dp
+                ),
             verticalArrangement = Arrangement.Center
         ) {
             Row(
@@ -856,12 +975,31 @@ private fun TimelineTaskCard(
                     color = statusColor
                 )
             }
-            Text(
-                text = timeLabel,
-                style = MaterialTheme.typography.labelSmall,
-                color = if (isOverdue) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1
-            )
+            if (!isUltraCompact) {
+                Text(
+                    text = timeLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (isOverdue) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (showExpandedMeta) {
+                val extraInfo = listOfNotNull(
+                    task.customerName?.takeIf { it.isNotBlank() },
+                    task.epicName?.takeIf { it.isNotBlank() },
+                    task.description.takeIf { it.isNotBlank() }
+                ).firstOrNull()
+                if (extraInfo != null) {
+                    Text(
+                        text = extraInfo,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
         }
     }
 }
@@ -870,12 +1008,15 @@ private fun TimelineTaskCard(
 private fun AllDayTaskPill(
     task: TaskItem,
     isDark: Boolean,
+    nowMillis: Long,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val priorityColor = task.priority.color(isDark)
     val statusColor = task.status.accentColor(isDark)
-    val isOverdue = remember(task.dueAt, task.hasTime, task.status) { TaskFilterEngine.isOverdue(task) }
+    val isOverdue = remember(task.dueAt, task.hasTime, task.status, nowMillis) {
+        TaskFilterEngine.isOverdue(task, nowMillis)
+    }
 
     Surface(
         shape = RoundedCornerShape(10.dp),

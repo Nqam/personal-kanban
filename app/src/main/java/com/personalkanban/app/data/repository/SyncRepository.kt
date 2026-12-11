@@ -6,6 +6,7 @@ import android.net.NetworkCapabilities
 import com.personalkanban.app.BuildConfig
 import com.personalkanban.app.data.local.CommentDao
 import com.personalkanban.app.data.local.CustomerDao
+import com.personalkanban.app.data.local.EpicDao
 import com.personalkanban.app.data.local.SettingsDataStore
 import com.personalkanban.app.data.local.SyncConflictDao
 import com.personalkanban.app.data.local.TaskDao
@@ -18,6 +19,7 @@ import com.personalkanban.app.data.remote.GoogleDriveService
 import com.personalkanban.app.data.remote.toBackupDto
 import com.personalkanban.app.data.remote.toDomain
 import com.personalkanban.app.domain.model.BackupSnapshotInfo
+import com.personalkanban.app.domain.model.Epic
 import com.personalkanban.app.domain.model.SyncConflict
 import com.personalkanban.app.domain.model.SyncMergeEngine
 import com.personalkanban.app.domain.model.SyncStatusType
@@ -43,6 +45,7 @@ class SyncRepository @Inject constructor(
     private val taskDao: TaskDao,
     private val commentDao: CommentDao,
     private val customerDao: CustomerDao,
+    private val epicDao: EpicDao,
     private val syncConflictDao: SyncConflictDao,
     private val settingsDataStore: SettingsDataStore,
     private val driveService: GoogleDriveService,
@@ -86,6 +89,7 @@ class SyncRepository @Inject constructor(
             val localTasks = taskDao.getAllTasksIncludingDeleted().map { it.toDomain() }
             val localComments = commentDao.getAllCommentsIncludingDeleted().map { it.toDomain() }
             val localCustomers = customerDao.getAllCustomersIncludingDeleted().map { it.toDomain() }
+            val localEpics = epicDao.getAllEpicsIncludingDeleted().map { it.toDomain() }
 
             val syncTime = System.currentTimeMillis()
             val mergeResult = if (remotePayload != null) {
@@ -96,7 +100,9 @@ class SyncRepository @Inject constructor(
                     remoteComments = remotePayload.comments.map { it.toDomain() },
                     localCustomers = localCustomers,
                     remoteCustomers = remotePayload.customers.map { it.toDomain() },
-                    syncTimestamp = syncTime
+                    syncTimestamp = syncTime,
+                    localEpics = localEpics,
+                    remoteEpics = remotePayload.epics.map { it.toDomain() }
                 )
             } else {
                 SyncMergeEngine.merge(
@@ -106,13 +112,31 @@ class SyncRepository @Inject constructor(
                     remoteComments = emptyList(),
                     localCustomers = localCustomers,
                     remoteCustomers = emptyList(),
-                    syncTimestamp = syncTime
+                    syncTimestamp = syncTime,
+                    localEpics = localEpics,
+                    remoteEpics = emptyList()
                 )
             }
 
             taskDao.upsertTasks(mergeResult.mergedTasks.map { it.toEntity() })
             commentDao.upsertComments(mergeResult.mergedComments.map { it.toEntity() })
             customerDao.upsertCustomers(mergeResult.mergedCustomers.map { it.toEntity() })
+            if (mergeResult.mergedEpics.isNotEmpty()) {
+                epicDao.upsertEpics(mergeResult.mergedEpics.map { it.toEntity() })
+            }
+            mergeResult.mergedTasks.forEach { task ->
+                val epicName = task.epicName?.trim()?.takeIf { it.isNotEmpty() } ?: return@forEach
+                if (epicDao.findByName(epicName) == null) {
+                    epicDao.upsertEpic(
+                        Epic(
+                            id = java.util.UUID.randomUUID().toString(),
+                            name = epicName,
+                            createdAt = syncTime,
+                            updatedAt = syncTime
+                        ).toEntity()
+                    )
+                }
+            }
 
             if (mergeResult.conflicts.isNotEmpty()) {
                 syncConflictDao.upsertConflicts(mergeResult.conflicts.map { it.toEntity() })
@@ -121,6 +145,7 @@ class SyncRepository @Inject constructor(
             val mergedTaskDtos = mergeResult.mergedTasks.map { it.toSnapshotDto() }
             val mergedCommentDtos = mergeResult.mergedComments.map { it.toBackupDto() }
             val mergedCustomerDtos = mergeResult.mergedCustomers.map { it.toBackupDto() }
+            val mergedEpicDtos = epicDao.getAllEpicsIncludingDeleted().map { it.toDomain().toBackupDto() }
             val checksum = BackupPayload.computeDataChecksum(
                 mergedTaskDtos, mergedCommentDtos, mergedCustomerDtos, json
             )
@@ -131,7 +156,8 @@ class SyncRepository @Inject constructor(
                 tasks = mergedTaskDtos,
                 comments = mergedCommentDtos,
                 customers = mergedCustomerDtos,
-                checksumSha256 = checksum
+                checksumSha256 = checksum,
+                epics = mergedEpicDtos
             )
 
             driveService.uploadBackup(
@@ -205,6 +231,22 @@ class SyncRepository @Inject constructor(
             taskDao.upsertTasks(payload.tasks.map { it.toDomain().copy(lastSyncedAt = syncTime).toEntity() })
             commentDao.upsertComments(payload.comments.map { it.toDomain().copy(lastSyncedAt = syncTime).toEntity() })
             customerDao.upsertCustomers(payload.customers.map { it.toDomain().toEntity() })
+            if (payload.epics.isNotEmpty()) {
+                epicDao.upsertEpics(payload.epics.map { it.toDomain().toEntity() })
+            }
+            payload.tasks.forEach { dto ->
+                val epicName = dto.epicName?.trim()?.takeIf { it.isNotEmpty() } ?: return@forEach
+                if (epicDao.findByName(epicName) == null) {
+                    epicDao.upsertEpic(
+                        Epic(
+                            id = java.util.UUID.randomUUID().toString(),
+                            name = epicName,
+                            createdAt = syncTime,
+                            updatedAt = syncTime
+                        ).toEntity()
+                    )
+                }
+            }
             syncConflictDao.clearAll()
             reminderScheduler.rescheduleAll()
             KanbanWidgetProvider.requestUpdate(context)

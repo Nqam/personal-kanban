@@ -2,6 +2,7 @@ package com.personalkanban.app.data.remote
 
 import com.personalkanban.app.data.local.TaskSnapshotDto
 import com.personalkanban.app.domain.model.Customer
+import com.personalkanban.app.domain.model.Epic
 import com.personalkanban.app.domain.model.TaskComment
 import kotlinx.serialization.Serializable
 import java.security.MessageDigest
@@ -14,7 +15,8 @@ data class BackupPayload(
     val tasks: List<TaskSnapshotDto>,
     val comments: List<BackupCommentDto>,
     val customers: List<BackupCustomerDto>,
-    val checksumSha256: String = ""
+    val checksumSha256: String = "",
+    val epics: List<BackupEpicDto> = emptyList()
 ) {
     companion object {
         const val CURRENT_SCHEMA_VERSION = 1
@@ -90,6 +92,31 @@ fun Customer.toBackupDto(): BackupCustomerDto = BackupCustomerDto(
 )
 
 fun BackupCustomerDto.toDomain(): Customer = Customer(
+    id = id,
+    name = name,
+    createdAt = createdAt,
+    updatedAt = updatedAt,
+    isDeleted = isDeleted
+)
+
+@Serializable
+data class BackupEpicDto(
+    val id: String,
+    val name: String,
+    val createdAt: Long,
+    val updatedAt: Long,
+    val isDeleted: Boolean = false
+)
+
+fun Epic.toBackupDto(): BackupEpicDto = BackupEpicDto(
+    id = id,
+    name = name,
+    createdAt = createdAt,
+    updatedAt = updatedAt,
+    isDeleted = isDeleted
+)
+
+fun BackupEpicDto.toDomain(): Epic = Epic(
     id = id,
     name = name,
     createdAt = createdAt,

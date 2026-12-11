@@ -6,7 +6,6 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,6 +32,7 @@ import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.PersonOutline
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Checkbox
@@ -59,10 +59,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.personalkanban.app.domain.model.DurationPresets
 import com.personalkanban.app.domain.model.TaskFilterEngine
 import com.personalkanban.app.domain.model.TaskItem
 import com.personalkanban.app.domain.model.TaskPriority
 import com.personalkanban.app.domain.model.TaskStatus
+import com.personalkanban.app.ui.theme.LocalIsDarkTheme
 import com.personalkanban.app.ui.theme.accentColor
 import com.personalkanban.app.ui.theme.color
 
@@ -82,7 +84,7 @@ fun TaskCard(
     onArchive: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val isDark = isSystemInDarkTheme()
+    val isDark = LocalIsDarkTheme.current
     val isOverdue = remember(task.dueAt, task.hasTime, task.status) { TaskFilterEngine.isOverdue(task) }
     var showContextMenu by remember { mutableStateOf(false) }
     var showQuickStatusMenu by remember { mutableStateOf(false) }
@@ -349,6 +351,15 @@ fun TaskCard(
                                     } else {
                                         MaterialTheme.colorScheme.onSurfaceVariant
                                     }
+                                )
+                            }
+
+                            if (!compact && (task.hasTime || task.durationMinutes != 60)) {
+                                MetaPill(
+                                    text = DurationPresets.formatDuration(task.durationMinutes),
+                                    icon = Icons.Outlined.Schedule,
+                                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                    textColor = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
 

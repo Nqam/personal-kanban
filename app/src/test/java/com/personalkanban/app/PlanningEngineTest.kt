@@ -6,6 +6,7 @@ import com.personalkanban.app.domain.model.TaskPriority
 import com.personalkanban.app.domain.model.TaskStatus
 import com.personalkanban.app.domain.model.WeekTimelineEntry
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.DayOfWeek
@@ -117,5 +118,56 @@ class PlanningEngineTest {
         assertEquals(3, PlanningEngine.workloadLevel(6))
         assertEquals(4, PlanningEngine.workloadLevel(7))
         assertEquals(4, PlanningEngine.workloadLevel(12))
+    }
+
+    @Test
+    fun `layoutDayTimeline clamps tasks near midnight and preserves non-overlapping consecutive 15m tasks`() {
+        val late = timedTask("late", hour = 23, minute = 55, durationMinutes = 60)
+        val c1 = timedTask("c1", hour = 9, minute = 0, durationMinutes = 15)
+        val c2 = timedTask("c2", hour = 9, minute = 15, durationMinutes = 15)
+
+        val result = PlanningEngine.layoutDayTimeline(listOf(late, c1, c2), zone)
+        val lateBlock = result.timedBlocks.first { it.task.id == "late" }
+        val b1 = result.timedBlocks.first { it.task.id == "c1" }
+        val b2 = result.timedBlocks.first { it.task.id == "c2" }
+
+        assertEquals(23 * 60 + 55, lateBlock.startMinuteOfDay)
+        assertEquals(24 * 60, lateBlock.endMinuteOfDay)
+        assertEquals(1, b1.totalColumns)
+        assertEquals(1, b2.totalColumns)
+        assertTrue(b1.endMinuteOfDay <= b2.startMinuteOfDay)
+    }
+
+    @Test
+    fun `buildWeekDayEntries flags overlapping tasks and breaks ties by duration then priority`() {
+        val shortLow = timedTask("shortLow", hour = 10, minute = 0, durationMinutes = 30)
+            .copy(priority = TaskPriority.LOW)
+        val longHigh = timedTask("longHigh", hour = 10, minute = 0, durationMinutes = 90)
+            .copy(priority = TaskPriority.HIGH)
+
+        val (_, entries) = PlanningEngine.buildWeekDayEntries(listOf(shortLow, longHigh), zone)
+        assertEquals(2, entries.size)
+        val first = entries[0] as WeekTimelineEntry.TaskEntry
+        val second = entries[1] as WeekTimelineEntry.TaskEntry
+        assertEquals("longHigh", first.task.id)
+        assertFalse(first.isOverlapping)
+        assertEquals("shortLow", second.task.id)
+        assertTrue(second.isOverlapping)
+    }
+
+    @Test
+    fun `sortDayTasks places all-day first then timed chronologically and unscheduledTasks excludes done`() {
+        val adLow = allDayTask("adLow").copy(priority = TaskPriority.LOW)
+        val adHigh = allDayTask("adHigh").copy(priority = TaskPriority.CRITICAL)
+        val tLate = timedTask("tLate", hour = 16, minute = 0)
+        val tEarly = timedTask("tEarly", hour = 8, minute = 30)
+        val unscheduledTodo = allDayTask("u1").copy(dueAt = null, status = TaskStatus.TODO)
+        val unscheduledDone = allDayTask("u2").copy(dueAt = null, status = TaskStatus.DONE)
+
+        val sorted = PlanningEngine.sortDayTasks(listOf(tLate, adLow, tEarly, adHigh), zone)
+        assertEquals(listOf("adHigh", "adLow", "tEarly", "tLate"), sorted.map { it.id })
+
+        val unscheduled = PlanningEngine.unscheduledTasks(listOf(unscheduledTodo, unscheduledDone, tEarly))
+        assertEquals(listOf("u1"), unscheduled.map { it.id })
     }
 }

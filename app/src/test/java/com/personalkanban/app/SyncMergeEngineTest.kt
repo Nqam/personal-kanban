@@ -1,6 +1,7 @@
 package com.personalkanban.app
 
 import com.personalkanban.app.domain.model.Customer
+import com.personalkanban.app.domain.model.Epic
 import com.personalkanban.app.domain.model.SyncMergeEngine
 import com.personalkanban.app.domain.model.TaskComment
 import com.personalkanban.app.domain.model.TaskItem
@@ -89,5 +90,34 @@ class SyncMergeEngineTest {
         assertEquals("Local Title", result.mergedTasks.first().title)
         assertEquals(2, result.mergedComments.size)
         assertEquals(1, result.mergedCustomers.size)
+    }
+
+    @Test
+    fun `concurrent edits to durationMinutes or epicName detect conflict and merge epics`() {
+        val localEdited = baseTask("t1", updatedAt = 2000L, lastSyncedAt = 1000L)
+            .copy(durationMinutes = 90, epicName = "Mobile")
+        val remoteEdited = baseTask("t1", updatedAt = 2500L, lastSyncedAt = 1000L)
+            .copy(durationMinutes = 30, epicName = "Backend")
+
+        val localEpic = Epic("e1", "Mobile", 1000L, 2000L)
+        val remoteEpic = Epic("e2", "Backend", 1000L, 2000L)
+
+        val result = SyncMergeEngine.merge(
+            localTasks = listOf(localEdited),
+            remoteTasks = listOf(remoteEdited),
+            localComments = emptyList(),
+            remoteComments = emptyList(),
+            localCustomers = emptyList(),
+            remoteCustomers = emptyList(),
+            syncTimestamp = 3000L,
+            localEpics = listOf(localEpic),
+            remoteEpics = listOf(remoteEpic)
+        )
+
+        assertEquals(1, result.conflicts.size)
+        val fields = result.conflicts.first().conflictFields
+        assertTrue("Длительность" in fields)
+        assertTrue("Тематика" in fields)
+        assertEquals(setOf("e1", "e2"), result.mergedEpics.map { it.id }.toSet())
     }
 }

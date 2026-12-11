@@ -5,6 +5,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
+import java.time.ZoneOffset
 import java.util.Date
 import java.util.Locale
 
@@ -55,6 +56,36 @@ object DateTimeFormatters {
     fun endOfDayMillis(dateMillis: Long): Long {
         val zone = ZoneId.systemDefault()
         val localDate = Instant.ofEpochMilli(dateMillis).atZone(zone).toLocalDate()
+        return endOfDayMillis(localDate, zone)
+    }
+
+    fun endOfDayMillis(localDate: LocalDate, zone: ZoneId = ZoneId.systemDefault()): Long {
         return localDate.atTime(23, 59).atZone(zone).toInstant().toEpochMilli()
+    }
+
+    fun localDateToUtcPickerMillis(
+        localMillis: Long,
+        zone: ZoneId = ZoneId.systemDefault()
+    ): Long {
+        val localDate = Instant.ofEpochMilli(localMillis).atZone(zone).toLocalDate()
+        return localDate.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+    }
+
+    fun utcPickerMillisToLocalDate(utcMillis: Long): LocalDate {
+        return Instant.ofEpochMilli(utcMillis).atZone(ZoneOffset.UTC).toLocalDate()
+    }
+
+    fun applyDatePreservingTime(
+        existingDueAt: Long?,
+        hasTime: Boolean,
+        newDate: LocalDate,
+        zone: ZoneId = ZoneId.systemDefault()
+    ): Long {
+        return if (hasTime && existingDueAt != null) {
+            val existingTime = Instant.ofEpochMilli(existingDueAt).atZone(zone).toLocalTime()
+            newDate.atTime(existingTime).atZone(zone).toInstant().toEpochMilli()
+        } else {
+            endOfDayMillis(newDate, zone)
+        }
     }
 }
