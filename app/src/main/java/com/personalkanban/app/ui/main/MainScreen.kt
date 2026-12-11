@@ -77,14 +77,18 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -120,6 +124,8 @@ import com.personalkanban.app.ui.components.TaskCard
 import com.personalkanban.app.ui.theme.LocalIsDarkTheme
 import com.personalkanban.app.ui.theme.accentColor
 import com.personalkanban.app.ui.theme.color
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -184,20 +190,40 @@ fun MainScreen(
         }
     }
 
+    val currentSnackbar = snackbarHostState.currentSnackbarData
+    LaunchedEffect(currentSnackbar) {
+        if (currentSnackbar != null) {
+            delay(3_000L)
+            currentSnackbar.dismiss()
+        }
+    }
+
     LaunchedEffect(Unit) {
+        var snackbarJob: Job? = null
         viewModel.events.collect { event ->
             when (event) {
                 is MainUiEvent.ShowMessage -> {
-                    snackbarHostState.showSnackbar(event.message, duration = SnackbarDuration.Short)
+                    snackbarJob?.cancel()
+                    snackbarHostState.currentSnackbarData?.dismiss()
+                    snackbarJob = scope.launch {
+                        snackbarHostState.showSnackbar(
+                            message = event.message,
+                            duration = SnackbarDuration.Indefinite
+                        )
+                    }
                 }
                 is MainUiEvent.ShowUndoSnackbar -> {
-                    val result = snackbarHostState.showSnackbar(
-                        message = event.message,
-                        actionLabel = "Отменить",
-                        duration = SnackbarDuration.Long
-                    )
-                    if (result == SnackbarResult.ActionPerformed) {
-                        scope.launch { event.onUndo() }
+                    snackbarJob?.cancel()
+                    snackbarHostState.currentSnackbarData?.dismiss()
+                    snackbarJob = scope.launch {
+                        val result = snackbarHostState.showSnackbar(
+                            message = event.message,
+                            actionLabel = "Отменить",
+                            duration = SnackbarDuration.Indefinite
+                        )
+                        if (result == SnackbarResult.ActionPerformed) {
+                            event.onUndo()
+                        }
                     }
                 }
                 is MainUiEvent.SendDumpToDrive -> {
@@ -233,7 +259,27 @@ fun MainScreen(
     val isDark = LocalIsDarkTheme.current
 
     Scaffold(
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        snackbarHost = {
+            SnackbarHost(hostState = snackbarHostState) { data ->
+                key(data) {
+                    val dismissState = rememberSwipeToDismissBoxState(
+                        confirmValueChange = { value ->
+                            if (value == SwipeToDismissBoxValue.StartToEnd || value == SwipeToDismissBoxValue.EndToStart) {
+                                data.dismiss()
+                                true
+                            } else {
+                                false
+                            }
+                        }
+                    )
+                    SwipeToDismissBox(
+                        state = dismissState,
+                        backgroundContent = {},
+                        content = { Snackbar(snackbarData = data) }
+                    )
+                }
+            }
+        },
         topBar = {
             Column(
                 modifier = Modifier
