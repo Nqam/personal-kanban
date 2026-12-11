@@ -48,7 +48,8 @@ object AppModule {
             "personal_kanban.db"
         ).addMigrations(
             PersonalKanbanDatabase.MIGRATION_1_2,
-            PersonalKanbanDatabase.MIGRATION_2_3
+            PersonalKanbanDatabase.MIGRATION_2_3,
+            PersonalKanbanDatabase.MIGRATION_3_4
         ).build()
 
     @Provides

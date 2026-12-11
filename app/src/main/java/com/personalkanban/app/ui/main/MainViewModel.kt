@@ -18,6 +18,8 @@ import com.personalkanban.app.domain.model.AppSettings
 import com.personalkanban.app.domain.model.Customer
 import com.personalkanban.app.domain.model.DueDateFilter
 import com.personalkanban.app.domain.model.Epic
+import com.personalkanban.app.domain.model.MainMode
+import com.personalkanban.app.domain.model.PlanningRange
 import com.personalkanban.app.domain.model.ReleaseInfo
 import com.personalkanban.app.domain.model.SortOption
 import com.personalkanban.app.domain.model.SyncConflict
@@ -38,6 +40,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.time.LocalDate
 import javax.inject.Inject
 
 data class MainStats(
@@ -49,6 +52,10 @@ data class MainStats(
 
 data class MainUiState(
     val groupedTasks: Map<TaskStatus, List<TaskItem>> = emptyMap(),
+    val allPlanningTasks: List<TaskItem> = emptyList(),
+    val mainMode: MainMode = MainMode.ALL_TASKS,
+    val planningRange: PlanningRange = PlanningRange.DAY,
+    val planningDate: LocalDate = LocalDate.now(),
     val filterState: TaskFilterState = TaskFilterState(),
     val stats: MainStats = MainStats(),
     val settings: AppSettings = AppSettings(),
@@ -81,9 +88,25 @@ class MainViewModel @Inject constructor(
     private val reminderScheduler: ReminderScheduler
 ) : ViewModel() {
 
+    private data class PlanningControlState(
+        val mode: MainMode,
+        val range: PlanningRange,
+        val date: LocalDate
+    )
+
     private val filterFlow = MutableStateFlow(TaskFilterState())
     private val selectedIdsFlow = MutableStateFlow<Set<String>>(emptySet())
     private val availableUpdateFlow = MutableStateFlow<ReleaseInfo?>(null)
+    private val mainModeFlow = MutableStateFlow(MainMode.ALL_TASKS)
+    private val planningRangeFlow = MutableStateFlow(PlanningRange.DAY)
+    private val planningDateFlow = MutableStateFlow(LocalDate.now())
+    private val planningControlFlow = combine(
+        mainModeFlow,
+        planningRangeFlow,
+        planningDateFlow
+    ) { mode, range, date ->
+        PlanningControlState(mode, range, date)
+    }
 
     private val _events = MutableSharedFlow<MainUiEvent>()
     val events = _events.asSharedFlow()
@@ -101,7 +124,8 @@ class MainViewModel @Inject constructor(
         availableUpdateFlow,
         settingsDataStore.drivePromptDismissedFlow,
         settingsDataStore.backupFileUriFlow,
-        taskRepository.observeEpics()
+        taskRepository.observeEpics(),
+        planningControlFlow
     ) { values ->
         @Suppress("UNCHECKED_CAST")
         val tasks = values[0] as List<TaskItem>
@@ -123,6 +147,7 @@ class MainViewModel @Inject constructor(
         val backupFileUri = values[11] as String?
         @Suppress("UNCHECKED_CAST")
         val epics = values[12] as List<Epic>
+        val planningControl = values[13] as PlanningControlState
 
         val now = System.currentTimeMillis()
         val stats = MainStats(
@@ -133,11 +158,21 @@ class MainViewModel @Inject constructor(
         )
 
         val filtered = TaskFilterEngine.filterAndSort(tasks, filter, commentsMap, now)
+        val allPlanningTasks = TaskFilterEngine.filterAndSort(
+            tasks,
+            filter.copy(selectedTab = TaskViewTab.ALL),
+            commentsMap,
+            now
+        )
         val grouped = TaskFilterEngine.groupByStatus(filtered)
         val allLabels = tasks.flatMap { it.labels }.distinct().sorted()
 
         MainUiState(
             groupedTasks = grouped,
+            allPlanningTasks = allPlanningTasks,
+            mainMode = planningControl.mode,
+            planningRange = planningControl.range,
+            planningDate = planningControl.date,
             filterState = filter,
             stats = stats,
             settings = settings,
@@ -213,12 +248,25 @@ class MainViewModel @Inject constructor(
         }
     }
 
+    fun setMainMode(mode: MainMode) {
+        mainModeFlow.value = mode
+    }
+
+    fun setPlanningRange(range: PlanningRange) {
+        planningRangeFlow.value = range
+    }
+
+    fun setPlanningDate(date: LocalDate) {
+        planningDateFlow.value = date
+    }
+
     fun createTask(
         title: String,
         status: TaskStatus,
         priority: TaskPriority,
         dueAt: Long?,
         hasTime: Boolean,
+        durationMinutes: Int = 60,
         customerName: String?,
         epicName: String?,
         comment: String?,
@@ -231,6 +279,7 @@ class MainViewModel @Inject constructor(
                 priority = priority,
                 dueAt = dueAt,
                 hasTime = hasTime,
+                durationMinutes = durationMinutes,
                 customerName = customerName,
                 epicName = epicName,
                 initialComment = comment,

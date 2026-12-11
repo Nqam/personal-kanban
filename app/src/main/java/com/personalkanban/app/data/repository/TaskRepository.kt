@@ -92,6 +92,7 @@ class TaskRepository @Inject constructor(
         priority: TaskPriority = TaskPriority.MEDIUM,
         dueAt: Long? = null,
         hasTime: Boolean = false,
+        durationMinutes: Int = 60,
         customerName: String? = null,
         epicName: String? = null,
         labels: List<String> = emptyList(),
@@ -115,6 +116,7 @@ class TaskRepository @Inject constructor(
             priority = priority,
             dueAt = dueAt,
             hasTime = hasTime,
+            durationMinutes = durationMinutes,
             customerId = customerId,
             customerName = trimmedCustomer,
             epicName = trimmedEpic,
@@ -227,6 +229,7 @@ class TaskRepository @Inject constructor(
             priority = original.priority,
             dueAt = original.dueAt,
             hasTime = original.hasTime,
+            durationMinutes = original.durationMinutes,
             customerName = original.customerName,
             epicName = original.epicName,
             labels = original.labels,
@@ -461,7 +464,7 @@ class TaskRepository @Inject constructor(
             .filter { !it.isDeleted }
         val dateFmt = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
         val sb = StringBuilder()
-        sb.appendLine("ID,Title,Status,Priority,Customer,Epic,DueAt,Labels,CreatedAt,CompletedAt,Archived")
+        sb.appendLine("ID,Title,Status,Priority,Customer,Epic,DueAt,DurationMin,Labels,CreatedAt,CompletedAt,Archived")
         tasks.forEach { t ->
             fun esc(s: String?) = "\"${(s ?: "").replace("\"", "\"\"")}\""
             val dueStr = t.dueAt?.let { dateFmt.format(Date(it)) } ?: ""
@@ -476,6 +479,7 @@ class TaskRepository @Inject constructor(
                     esc(t.customerName),
                     esc(t.epicName),
                     esc(dueStr),
+                    t.durationMinutes.toString(),
                     esc(t.labels.joinToString(";")),
                     esc(createdStr),
                     esc(completedStr),

@@ -5,6 +5,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.key
 import androidx.core.content.FileProvider
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -97,6 +98,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.personalkanban.app.data.repository.ConflictResolutionChoice
 import com.personalkanban.app.domain.model.DueDateFilter
+import com.personalkanban.app.domain.model.MainMode
 import com.personalkanban.app.domain.model.SortOption
 import com.personalkanban.app.domain.model.SyncConflict
 import com.personalkanban.app.domain.model.SyncStatusType
@@ -106,6 +108,7 @@ import com.personalkanban.app.domain.model.TaskViewTab
 import com.personalkanban.app.ui.components.DateTimeFormatters
 import com.personalkanban.app.ui.components.OpenGoogleDriveDocument
 import com.personalkanban.app.ui.components.QuickAddBottomSheet
+import com.personalkanban.app.ui.planning.PlanningView
 import com.personalkanban.app.ui.components.TaskCard
 import com.personalkanban.app.ui.theme.accentColor
 import kotlinx.coroutines.launch
@@ -155,6 +158,8 @@ fun MainScreen(
 
     var showSearch by remember { mutableStateOf(false) }
     var showQuickAddSheet by remember { mutableStateOf(false) }
+    var quickAddInitialDueAt by remember { mutableStateOf<Long?>(null) }
+    var quickAddInitialHasTime by remember { mutableStateOf(false) }
     var showFilterSheet by remember { mutableStateOf(false) }
     var activeConflict by remember { mutableStateOf<SyncConflict?>(null) }
     var inlineTaskTitle by remember { mutableStateOf("") }
@@ -290,6 +295,28 @@ fun MainScreen(
                     StatLabel("Выполнено: ${state.stats.doneCount}")
                 }
 
+                // Top-level mode switcher: All tasks vs Outlook-style Planning
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    val isAllTasks = state.mainMode == MainMode.ALL_TASKS
+                    FilterChip(
+                        selected = isAllTasks,
+                        onClick = { viewModel.setMainMode(MainMode.ALL_TASKS) },
+                        label = { Text("Все задачи") },
+                        modifier = Modifier.weight(1f)
+                    )
+                    FilterChip(
+                        selected = !isAllTasks,
+                        onClick = { viewModel.setMainMode(MainMode.PLANNING) },
+                        label = { Text("Планирование") },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
                 // Search bar
                 AnimatedVisibility(visible = showSearch) {
                     OutlinedTextField(
@@ -312,41 +339,43 @@ fun MainScreen(
                 }
 
                 // View tabs: TODO, IN_PROGRESS, DONE (tap active chip again to show all)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    listOf(
-                        TaskViewTab.TODO to TaskStatus.TODO,
-                        TaskViewTab.IN_PROGRESS to TaskStatus.IN_PROGRESS,
-                        TaskViewTab.DONE to TaskStatus.DONE
-                    ).forEach { (tab, status) ->
-                        val tabColor = status.accentColor(isDark)
-                        val isSelected = state.filterState.selectedTab == tab
-                        FilterChip(
-                            selected = isSelected,
-                            onClick = {
-                                viewModel.selectTab(if (isSelected) TaskViewTab.ALL else tab)
-                            },
-                            label = { Text(tab.displayName) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                containerColor = tabColor.copy(alpha = 0.08f),
-                                labelColor = tabColor,
-                                selectedContainerColor = tabColor.copy(alpha = 0.22f),
-                                selectedLabelColor = tabColor
-                            ),
-                            border = FilterChipDefaults.filterChipBorder(
-                                enabled = true,
+                if (state.mainMode == MainMode.ALL_TASKS) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 16.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf(
+                            TaskViewTab.TODO to TaskStatus.TODO,
+                            TaskViewTab.IN_PROGRESS to TaskStatus.IN_PROGRESS,
+                            TaskViewTab.DONE to TaskStatus.DONE
+                        ).forEach { (tab, status) ->
+                            val tabColor = status.accentColor(isDark)
+                            val isSelected = state.filterState.selectedTab == tab
+                            FilterChip(
                                 selected = isSelected,
-                                borderColor = tabColor.copy(alpha = 0.30f),
-                                selectedBorderColor = tabColor,
-                                borderWidth = 1.dp,
-                                selectedBorderWidth = 1.5.dp
+                                onClick = {
+                                    viewModel.selectTab(if (isSelected) TaskViewTab.ALL else tab)
+                                },
+                                label = { Text(tab.displayName) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    containerColor = tabColor.copy(alpha = 0.08f),
+                                    labelColor = tabColor,
+                                    selectedContainerColor = tabColor.copy(alpha = 0.22f),
+                                    selectedLabelColor = tabColor
+                                ),
+                                border = FilterChipDefaults.filterChipBorder(
+                                    enabled = true,
+                                    selected = isSelected,
+                                    borderColor = tabColor.copy(alpha = 0.30f),
+                                    selectedBorderColor = tabColor,
+                                    borderWidth = 1.dp,
+                                    selectedBorderWidth = 1.5.dp
+                                )
                             )
-                        )
+                        }
                     }
                 }
 
@@ -464,7 +493,11 @@ fun MainScreen(
                         )
 
                         FloatingActionButton(
-                            onClick = { showQuickAddSheet = true },
+                            onClick = {
+                                quickAddInitialDueAt = null
+                                quickAddInitialHasTime = false
+                                showQuickAddSheet = true
+                            },
                             shape = CircleShape,
                             containerColor = MaterialTheme.colorScheme.primary,
                             contentColor = MaterialTheme.colorScheme.onPrimary
@@ -476,8 +509,26 @@ fun MainScreen(
             }
         }
     ) { innerPadding ->
-        val totalVisible = state.groupedTasks.values.sumOf { it.size }
-        if (totalVisible == 0) {
+        if (state.mainMode == MainMode.PLANNING) {
+            PlanningView(
+                tasks = state.allPlanningTasks,
+                planningRange = state.planningRange,
+                selectedDate = state.planningDate,
+                onSelectRange = viewModel::setPlanningRange,
+                onSelectDate = viewModel::setPlanningDate,
+                onOpenTask = onOpenTask,
+                onQuickAddAt = { dueAt, hasTime ->
+                    quickAddInitialDueAt = dueAt
+                    quickAddInitialHasTime = hasTime
+                    showQuickAddSheet = true
+                },
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            )
+        } else {
+            val totalVisible = state.groupedTasks.values.sumOf { it.size }
+            if (totalVisible == 0) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -569,20 +620,42 @@ fun MainScreen(
                 }
             }
         }
+        }
     }
 
     if (showQuickAddSheet) {
-        QuickAddBottomSheet(
-            customers = state.customers,
-            epics = state.epics,
-            onDismiss = { showQuickAddSheet = false },
-            onCreateTask = { title, status, priority, dueAt, hasTime, customer, epic, comment, attachmentUris, keepOpen ->
-                viewModel.createTask(title, status, priority, dueAt, hasTime, customer, epic, comment, attachmentUris)
-                if (!keepOpen) {
+        key(quickAddInitialDueAt, quickAddInitialHasTime) {
+            QuickAddBottomSheet(
+                customers = state.customers,
+                epics = state.epics,
+                initialDueAt = quickAddInitialDueAt,
+                initialHasTime = quickAddInitialHasTime,
+                onDismiss = {
                     showQuickAddSheet = false
+                    quickAddInitialDueAt = null
+                    quickAddInitialHasTime = false
+                },
+                onCreateTask = { title, status, priority, dueAt, hasTime, durationMinutes, customer, epic, comment, attachmentUris, keepOpen ->
+                    viewModel.createTask(
+                        title = title,
+                        status = status,
+                        priority = priority,
+                        dueAt = dueAt,
+                        hasTime = hasTime,
+                        durationMinutes = durationMinutes,
+                        customerName = customer,
+                        epicName = epic,
+                        comment = comment,
+                        attachmentUris = attachmentUris
+                    )
+                    if (!keepOpen) {
+                        showQuickAddSheet = false
+                        quickAddInitialDueAt = null
+                        quickAddInitialHasTime = false
+                    }
                 }
-            }
-        )
+            )
+        }
     }
 
     if (showFilterSheet) {

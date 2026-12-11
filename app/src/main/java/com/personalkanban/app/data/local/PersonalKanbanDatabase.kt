@@ -13,7 +13,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         EpicEntity::class,
         SyncConflictEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = true
 )
 abstract class PersonalKanbanDatabase : RoomDatabase() {
@@ -39,6 +39,12 @@ abstract class PersonalKanbanDatabase : RoomDatabase() {
                     """.trimIndent()
                 )
                 db.execSQL("CREATE INDEX IF NOT EXISTS index_epics_name ON epics (name)")
+            }
+        }
+
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE tasks ADD COLUMN durationMinutes INTEGER NOT NULL DEFAULT 60")
             }
         }
     }

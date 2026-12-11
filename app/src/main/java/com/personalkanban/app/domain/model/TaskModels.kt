@@ -47,6 +47,40 @@ enum class TaskViewTab(val displayName: String) {
     DONE("Выполнено")
 }
 
+enum class MainMode(val displayName: String) {
+    ALL_TASKS("Все задачи"),
+    PLANNING("Планирование")
+}
+
+enum class PlanningRange(val displayName: String) {
+    DAY("Сегодня"),
+    WEEK("Неделя"),
+    MONTH("Месяц")
+}
+
+object DurationPresets {
+    val options: List<Pair<Int, String>> = listOf(
+        15 to "15м",
+        30 to "30м",
+        45 to "45м",
+        60 to "1ч",
+        90 to "1.5ч",
+        120 to "2ч",
+        180 to "3ч",
+        240 to "4ч"
+    )
+
+    fun formatDuration(minutes: Int): String {
+        val h = minutes / 60
+        val m = minutes % 60
+        return when {
+            h > 0 && m > 0 -> "${h}ч ${m}м"
+            h > 0 -> "${h}ч"
+            else -> "${m}м"
+        }
+    }
+}
+
 enum class DueDateFilter(val displayName: String) {
     ALL("Любой срок"),
     TODAY("На сегодня"),
@@ -97,6 +131,7 @@ data class TaskItem(
     val priority: TaskPriority = TaskPriority.MEDIUM,
     val dueAt: Long? = null,
     val hasTime: Boolean = false,
+    val durationMinutes: Int = 60,
     val customerId: String? = null,
     val customerName: String? = null,
     val epicName: String? = null,

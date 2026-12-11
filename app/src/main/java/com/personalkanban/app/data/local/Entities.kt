@@ -46,7 +46,8 @@ data class TaskEntity(
     val isDeleted: Boolean,
     val deletedAt: Long?,
     val attachmentsJson: String = "[]",
-    val epicName: String? = null
+    val epicName: String? = null,
+    val durationMinutes: Int = 60
 )
 
 @Entity(
@@ -132,7 +133,8 @@ data class TaskSnapshotDto(
     val isDeleted: Boolean = false,
     val deletedAt: Long? = null,
     val attachments: List<TaskAttachment> = emptyList(),
-    val epicName: String? = null
+    val epicName: String? = null,
+    val durationMinutes: Int = 60
 )
 
 fun TaskItem.toSnapshotDto(): TaskSnapshotDto = TaskSnapshotDto(
@@ -156,7 +158,8 @@ fun TaskItem.toSnapshotDto(): TaskSnapshotDto = TaskSnapshotDto(
     isDeleted = isDeleted,
     deletedAt = deletedAt,
     attachments = attachments,
-    epicName = epicName
+    epicName = epicName,
+    durationMinutes = durationMinutes
 )
 
 fun TaskSnapshotDto.toDomain(commentCount: Int = 0): TaskItem = TaskItem(
@@ -181,7 +184,8 @@ fun TaskSnapshotDto.toDomain(commentCount: Int = 0): TaskItem = TaskItem(
     deletedAt = deletedAt,
     commentCount = commentCount,
     attachments = attachments,
-    epicName = epicName
+    epicName = epicName,
+    durationMinutes = durationMinutes
 )
 
 fun TaskEntity.toDomain(commentCount: Int = 0): TaskItem {
@@ -218,7 +222,8 @@ fun TaskEntity.toDomain(commentCount: Int = 0): TaskItem {
         deletedAt = deletedAt,
         commentCount = commentCount,
         attachments = parsedAttachments,
-        epicName = epicName
+        epicName = epicName,
+        durationMinutes = durationMinutes
     )
 }
 
@@ -243,7 +248,8 @@ fun TaskItem.toEntity(): TaskEntity = TaskEntity(
     isDeleted = isDeleted,
     deletedAt = deletedAt,
     attachmentsJson = internalJson.encodeToString(attachments),
-    epicName = epicName
+    epicName = epicName,
+    durationMinutes = durationMinutes
 )
 
 fun CommentEntity.toDomain(): TaskComment = TaskComment(

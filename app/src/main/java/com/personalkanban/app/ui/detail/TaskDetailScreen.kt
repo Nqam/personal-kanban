@@ -70,6 +70,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.personalkanban.app.domain.model.DurationPresets
 import com.personalkanban.app.domain.model.TaskComment
 import com.personalkanban.app.domain.model.TaskPriority
 import com.personalkanban.app.domain.model.TaskStatus
@@ -269,6 +270,23 @@ fun TaskDetailScreen(
                         Spacer(Modifier.width(6.dp))
                         Text(if (task.hasTime) "Изменить время" else "Добавить время")
                     }
+                }
+            }
+
+            // Duration presets
+            Text(
+                text = "Длительность (${DurationPresets.formatDuration(task.durationMinutes)})",
+                style = MaterialTheme.typography.labelMedium
+            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                DurationPresets.options.forEach { (mins, label) ->
+                    FilterChip(
+                        selected = task.durationMinutes == mins,
+                        onClick = {
+                            viewModel.saveTask(currentDraftTask().copy(durationMinutes = mins))
+                        },
+                        label = { Text(label) }
+                    )
                 }
             }
 

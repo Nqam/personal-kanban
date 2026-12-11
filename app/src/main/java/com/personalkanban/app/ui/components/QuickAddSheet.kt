@@ -59,6 +59,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.personalkanban.app.domain.model.Customer
+import com.personalkanban.app.domain.model.DurationPresets
 import com.personalkanban.app.domain.model.Epic
 import com.personalkanban.app.domain.model.TaskPriority
 import com.personalkanban.app.domain.model.TaskStatus
@@ -71,6 +72,8 @@ import java.time.ZoneId
 fun QuickAddBottomSheet(
     customers: List<Customer>,
     epics: List<Epic>,
+    initialDueAt: Long? = null,
+    initialHasTime: Boolean = false,
     onDismiss: () -> Unit,
     onCreateTask: (
         title: String,
@@ -78,6 +81,7 @@ fun QuickAddBottomSheet(
         priority: TaskPriority,
         dueAt: Long?,
         hasTime: Boolean,
+        durationMinutes: Int,
         customerName: String?,
         epicName: String?,
         comment: String?,
@@ -95,8 +99,9 @@ fun QuickAddBottomSheet(
     var title by remember { mutableStateOf("") }
     var status by remember { mutableStateOf(TaskStatus.TODO) }
     var priority by remember { mutableStateOf(TaskPriority.MEDIUM) }
-    var dueAt by remember { mutableStateOf<Long?>(null) }
-    var hasTime by remember { mutableStateOf(false) }
+    var dueAt by remember(initialDueAt) { mutableStateOf(initialDueAt) }
+    var hasTime by remember(initialHasTime) { mutableStateOf(initialHasTime) }
+    var durationMinutes by remember { mutableStateOf(60) }
     var customerName by remember { mutableStateOf("") }
     var epicName by remember { mutableStateOf("") }
     var comment by remember { mutableStateOf("") }
@@ -116,6 +121,7 @@ fun QuickAddBottomSheet(
 
     var showPriorityRow by remember { mutableStateOf(false) }
     var showStatusRow by remember { mutableStateOf(false) }
+    var showDurationRow by remember { mutableStateOf(false) }
     var showCustomerField by remember { mutableStateOf(false) }
     var showEpicField by remember { mutableStateOf(false) }
     var showCommentField by remember { mutableStateOf(false) }
@@ -171,7 +177,7 @@ fun QuickAddBottomSheet(
                     onDone = {
                         if (title.isNotBlank()) {
                             onCreateTask(
-                                title, status, priority, dueAt, hasTime,
+                                title, status, priority, dueAt, hasTime, durationMinutes,
                                 customerName.takeIf { it.isNotBlank() },
                                 epicName.takeIf { it.isNotBlank() },
                                 comment.takeIf { it.isNotBlank() },
@@ -210,6 +216,19 @@ fun QuickAddBottomSheet(
                         leadingIcon = { Icon(Icons.Outlined.Schedule, null, Modifier.height(16.dp)) }
                     )
                 }
+
+                FilterChip(
+                    selected = showDurationRow || durationMinutes != 60,
+                    onClick = {
+                        showDurationRow = !showDurationRow
+                        if (showDurationRow) {
+                            showPriorityRow = false
+                            showStatusRow = false
+                        }
+                    },
+                    label = { Text("Длит: ${DurationPresets.formatDuration(durationMinutes)}") },
+                    leadingIcon = { Icon(Icons.Outlined.Schedule, null, Modifier.height(16.dp)) }
+                )
 
                 FilterChip(
                     selected = false,
@@ -282,6 +301,24 @@ fun QuickAddBottomSheet(
                     },
                     leadingIcon = { Icon(Icons.Outlined.AttachFile, null, Modifier.height(16.dp)) }
                 )
+            }
+
+            AnimatedVisibility(visible = showDurationRow) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    DurationPresets.options.forEach { (mins, label) ->
+                        FilterChip(
+                            selected = durationMinutes == mins,
+                            onClick = {
+                                durationMinutes = mins
+                                showDurationRow = false
+                            },
+                            label = { Text(label) }
+                        )
+                    }
+                }
             }
 
             AnimatedVisibility(visible = showPriorityRow) {
@@ -409,7 +446,7 @@ fun QuickAddBottomSheet(
                     onClick = {
                         if (title.isNotBlank()) {
                             onCreateTask(
-                                title, status, priority, dueAt, hasTime,
+                                title, status, priority, dueAt, hasTime, durationMinutes,
                                 customerName.takeIf { it.isNotBlank() },
                                 epicName.takeIf { it.isNotBlank() },
                                 comment.takeIf { it.isNotBlank() },
@@ -432,7 +469,7 @@ fun QuickAddBottomSheet(
                     onClick = {
                         if (title.isNotBlank()) {
                             onCreateTask(
-                                title, status, priority, dueAt, hasTime,
+                                title, status, priority, dueAt, hasTime, durationMinutes,
                                 customerName.takeIf { it.isNotBlank() },
                                 epicName.takeIf { it.isNotBlank() },
                                 comment.takeIf { it.isNotBlank() },
