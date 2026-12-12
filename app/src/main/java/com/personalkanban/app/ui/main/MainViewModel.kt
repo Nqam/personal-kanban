@@ -54,7 +54,7 @@ data class MainStats(
 data class MainUiState(
     val groupedTasks: Map<TaskStatus, List<TaskItem>> = emptyMap(),
     val allPlanningTasks: List<TaskItem> = emptyList(),
-    val mainMode: MainMode = MainMode.ALL_TASKS,
+    val mainMode: MainMode = MainMode.PLANNING,
     val planningRange: PlanningRange = PlanningRange.DAY,
     val planningDate: LocalDate = LocalDate.now(),
     val filterState: TaskFilterState = TaskFilterState(),
@@ -98,7 +98,7 @@ class MainViewModel @Inject constructor(
     private val filterFlow = MutableStateFlow(TaskFilterState())
     private val selectedIdsFlow = MutableStateFlow<Set<String>>(emptySet())
     private val availableUpdateFlow = MutableStateFlow<ReleaseInfo?>(null)
-    private val mainModeFlow = MutableStateFlow(MainMode.ALL_TASKS)
+    private val mainModeFlow = MutableStateFlow(MainMode.PLANNING)
     private val planningRangeFlow = MutableStateFlow(PlanningRange.DAY)
     private val planningDateFlow = MutableStateFlow(LocalDate.now())
     private val planningControlFlow = combine(

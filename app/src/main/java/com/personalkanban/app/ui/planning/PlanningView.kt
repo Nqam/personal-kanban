@@ -109,27 +109,52 @@ fun PlanningView(
     var showUnscheduled by remember { mutableStateOf(false) }
 
     Column(modifier = modifier.fillMaxSize()) {
-        // Range switcher (Сегодня / Неделя / Месяц)
-        Row(
+        // Compact segmented range switcher (Сегодня / Неделя / Месяц)
+        Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 2.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(horizontal = 14.dp, vertical = 3.dp)
         ) {
-            PlanningRange.entries.forEach { range ->
-                FilterChip(
-                    selected = planningRange == range,
-                    onClick = { onSelectRange(range) },
-                    label = {
-                        Text(
-                            text = range.displayName,
-                            maxLines = 1,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    },
-                    modifier = Modifier.weight(1f)
-                )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(28.dp)
+                    .padding(2.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                PlanningRange.entries.forEach { range ->
+                    val selected = planningRange == range
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (selected) MaterialTheme.colorScheme.surface else Color.Transparent,
+                        shadowElevation = if (selected) 1.dp else 0.dp,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxSize()
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { onSelectRange(range) }
+                    ) {
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = range.displayName,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                color = if (selected) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
             }
         }
 
@@ -298,7 +323,7 @@ private fun PeriodNavigator(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        IconButton(onClick = onPrev, modifier = Modifier.size(36.dp)) {
+        IconButton(onClick = onPrev, modifier = Modifier.size(32.dp)) {
             Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, contentDescription = "Назад")
         }
 
@@ -318,7 +343,7 @@ private fun PeriodNavigator(
             }
         }
 
-        IconButton(onClick = onNext, modifier = Modifier.size(36.dp)) {
+        IconButton(onClick = onNext, modifier = Modifier.size(32.dp)) {
             Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = "Вперёд")
         }
     }

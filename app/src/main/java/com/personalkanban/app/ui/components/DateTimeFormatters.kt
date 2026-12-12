@@ -12,7 +12,7 @@ import java.util.Locale
 object DateTimeFormatters {
     private val ruLocale = Locale("ru", "RU")
 
-    private val headerFmt = ThreadLocal.withInitial { SimpleDateFormat("EEEE, d MMMM", ruLocale) }
+    private val headerFmt = ThreadLocal.withInitial { SimpleDateFormat("EEE, d MMMM", ruLocale) }
     private val shortDateFmt = ThreadLocal.withInitial { SimpleDateFormat("d MMM", ruLocale) }
     private val fullDateFmt = ThreadLocal.withInitial { SimpleDateFormat("d MMM yyyy", ruLocale) }
     private val timeFmt = ThreadLocal.withInitial { SimpleDateFormat("HH:mm", ruLocale) }

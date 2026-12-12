@@ -285,31 +285,40 @@ fun MainScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
-                    .padding(top = 6.dp)
+                    .padding(top = 2.dp)
             ) {
                 // Header row
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                        .padding(horizontal = 14.dp, vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = DateTimeFormatters.formatHeaderDate(),
-                            style = MaterialTheme.typography.titleLarge,
-                            color = MaterialTheme.colorScheme.onBackground
-                        )
-                    }
+                    Text(
+                        text = DateTimeFormatters.formatHeaderDate(),
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onBackground,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 6.dp)
+                    )
 
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
                         SyncStatusChip(
                             status = state.settings.lastSyncStatus,
                             onClick = { showDumpDialog = true }
                         )
-                        IconButton(onClick = { showSearch = !showSearch }) {
-                            Icon(Icons.Outlined.Search, contentDescription = "Поиск")
+                        IconButton(
+                            onClick = { showSearch = !showSearch },
+                            modifier = Modifier.size(34.dp)
+                        ) {
+                            Icon(Icons.Outlined.Search, contentDescription = "Поиск", modifier = Modifier.size(20.dp))
                         }
                         val hasActiveFilters = state.filterState.statuses.isNotEmpty() ||
                             state.filterState.priorities.isNotEmpty() ||
@@ -319,18 +328,28 @@ fun MainScreen(
                             state.filterState.onlyOverdue ||
                             state.filterState.onlyWithComments ||
                             state.filterState.selectedLabel != null
-                        IconButton(onClick = { showFilterSheet = true }) {
+                        IconButton(
+                            onClick = { showFilterSheet = true },
+                            modifier = Modifier.size(34.dp)
+                        ) {
                             Icon(
                                 Icons.Outlined.FilterList,
                                 contentDescription = "Фильтры",
-                                tint = if (hasActiveFilters) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                tint = if (hasActiveFilters) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(20.dp)
                             )
                         }
-                        IconButton(onClick = onOpenArchiveTrash) {
-                            Icon(Icons.Outlined.Archive, contentDescription = "Старые задачи и корзина")
+                        IconButton(
+                            onClick = onOpenArchiveTrash,
+                            modifier = Modifier.size(34.dp)
+                        ) {
+                            Icon(Icons.Outlined.Archive, contentDescription = "Старые задачи и корзина", modifier = Modifier.size(20.dp))
                         }
-                        IconButton(onClick = { onOpenSettings(false) }) {
-                            Icon(Icons.Outlined.Settings, contentDescription = "Настройки")
+                        IconButton(
+                            onClick = { onOpenSettings(false) },
+                            modifier = Modifier.size(34.dp)
+                        ) {
+                            Icon(Icons.Outlined.Settings, contentDescription = "Настройки", modifier = Modifier.size(20.dp))
                         }
                     }
                 }
@@ -339,8 +358,9 @@ fun MainScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 14.dp, vertical = 1.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     StatLabel("Активных: ${state.stats.activeCount}")
                     StatLabel("Сегодня: ${state.stats.todayCount}")
@@ -351,40 +371,57 @@ fun MainScreen(
                     StatLabel("Выполнено: ${state.stats.doneCount}")
                 }
 
-                // Top-level mode switcher: All tasks vs Outlook-style Planning
-                Row(
+                // Compact segmented mode switcher: Planning (default) vs All tasks
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.75f),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        .padding(horizontal = 14.dp, vertical = 4.dp)
                 ) {
-                    val isAllTasks = state.mainMode == MainMode.ALL_TASKS
-                    FilterChip(
-                        selected = isAllTasks,
-                        onClick = { viewModel.setMainMode(MainMode.ALL_TASKS) },
-                        label = {
-                            Text(
-                                text = "Все задачи",
-                                maxLines = 1,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        },
-                        modifier = Modifier.weight(1f)
-                    )
-                    FilterChip(
-                        selected = !isAllTasks,
-                        onClick = { viewModel.setMainMode(MainMode.PLANNING) },
-                        label = {
-                            Text(
-                                text = "Планирование",
-                                maxLines = 1,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        },
-                        modifier = Modifier.weight(1f)
-                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(32.dp)
+                            .padding(2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        listOf(MainMode.PLANNING, MainMode.ALL_TASKS).forEach { mode ->
+                            val selected = state.mainMode == mode
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (selected) {
+                                    MaterialTheme.colorScheme.surface
+                                } else {
+                                    androidx.compose.ui.graphics.Color.Transparent
+                                },
+                                shadowElevation = if (selected) 1.dp else 0.dp,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxSize()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { viewModel.setMainMode(mode) }
+                            ) {
+                                Box(
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = mode.displayName,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                        color = if (selected) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
 
                 // Search bar
