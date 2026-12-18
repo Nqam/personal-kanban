@@ -683,8 +683,8 @@ private fun WeekScheduleView(
                                             .height(gapHeight)
                                             .clip(RoundedCornerShape(10.dp))
                                             .clickable {
-                                                val h = gap.startMinuteOfDay / 60
-                                                val m = gap.startMinuteOfDay % 60
+                                                val h = (gap.startMinuteOfDay / 60).coerceIn(0, 23)
+                                                val m = (gap.startMinuteOfDay % 60).coerceIn(0, 59)
                                                 val due = day.atTime(h, m).atZone(zone).toInstant().toEpochMilli()
                                                 onQuickAddAt(due, true)
                                             }

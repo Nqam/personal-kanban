@@ -28,8 +28,8 @@ class ReminderScheduler @Inject constructor(
     private val alarmManager: AlarmManager
         get() = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
 
-    suspend fun scheduleForTask(task: TaskItem) {
-        cancelForTask(task.id)
+    suspend fun scheduleForTask(task: TaskItem, extraOffsetsToCancel: Set<Int> = emptySet()) {
+        cancelForTask(task.id, extraOffsetsToCancel)
         val settings = settingsDataStore.getSettings()
         if (!settings.notificationsEnabled || !task.reminderEnabled || task.isDeleted || task.isArchived || task.status == TaskStatus.DONE) {
             return
@@ -56,7 +56,7 @@ class ReminderScheduler @Inject constructor(
         scheduleAlarm(taskId, offsetMinutes = 0, triggerAt = triggerAt)
     }
 
-    suspend fun cancelForTask(taskId: String) {
+    suspend fun cancelForTask(taskId: String, extraOffsets: Set<Int> = emptySet()) {
         // Cancel any legacy WorkManager tasks
         workManager.cancelAllWorkByTag("reminder_task_$taskId")
 
@@ -66,6 +66,7 @@ class ReminderScheduler @Inject constructor(
             addAll(ReminderPresets.defaultOptions.map { it.first })
             addAll(settings.reminderIntervalsMinutes)
             settings.customReminderMinutes?.let { if (it > 0) add(it) }
+            addAll(extraOffsets)
         }
         allOffsets.forEach { offset ->
             val pending = buildAlarmPendingIntent(taskId, offset, PendingIntent.FLAG_NO_CREATE)
@@ -76,10 +77,16 @@ class ReminderScheduler @Inject constructor(
         }
     }
 
-    suspend fun rescheduleAll() {
+    suspend fun cancelAll(extraOffsets: Set<Int> = emptySet()) {
+        val taskIds = (taskDao.getActiveOpenTasks().map { it.id } +
+            taskDao.getTasksWithPendingReminders().map { it.id }).distinct()
+        taskIds.forEach { id -> cancelForTask(id, extraOffsets) }
+    }
+
+    suspend fun rescheduleAll(extraOffsetsToCancel: Set<Int> = emptySet()) {
         val pending = taskDao.getTasksWithPendingReminders()
         pending.forEach { entity ->
-            scheduleForTask(entity.toDomain())
+            scheduleForTask(entity.toDomain(), extraOffsetsToCancel)
         }
     }
 

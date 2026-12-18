@@ -7,6 +7,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -65,8 +66,8 @@ class MainActivity : ComponentActivity() {
             val navController = rememberNavController()
 
             PersonalKanbanTheme(themeMode = settings.themeMode) {
-                val targetTask = pendingTaskId
-                if (targetTask != null) {
+                LaunchedEffect(pendingTaskId) {
+                    val targetTask = pendingTaskId ?: return@LaunchedEffect
                     pendingTaskId = null
                     navController.navigate("task/$targetTask")
                 }

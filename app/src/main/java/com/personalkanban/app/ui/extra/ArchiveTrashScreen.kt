@@ -16,6 +16,8 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.DeleteForever
 import androidx.compose.material.icons.outlined.RestoreFromTrash
 import androidx.compose.material.icons.outlined.Unarchive
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -31,6 +33,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -80,6 +83,7 @@ fun ArchiveTrashScreen(
 ) {
     val state by viewModel.uiState.collectAsState()
     var selectedTab by remember { mutableIntStateOf(0) }
+    var showEmptyTrashConfirm by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
@@ -92,7 +96,7 @@ fun ArchiveTrashScreen(
                 },
                 actions = {
                     if (selectedTab == 1 && state.deleted.isNotEmpty()) {
-                        TextButton(onClick = viewModel::emptyTrash) {
+                        TextButton(onClick = { showEmptyTrashConfirm = true }) {
                             Text("Очистить", color = MaterialTheme.colorScheme.error)
                         }
                     }
@@ -173,5 +177,28 @@ fun ArchiveTrashScreen(
                 }
             }
         }
+    }
+
+    if (showEmptyTrashConfirm) {
+        AlertDialog(
+            onDismissRequest = { showEmptyTrashConfirm = false },
+            title = { Text("Очистить корзину?") },
+            text = {
+                Text("Удалить все задачи из корзины (${state.deleted.size}) навсегда? Это действие нельзя отменить.")
+            },
+            confirmButton = {
+                Button(onClick = {
+                    showEmptyTrashConfirm = false
+                    viewModel.emptyTrash()
+                }) {
+                    Text("Удалить навсегда")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showEmptyTrashConfirm = false }) {
+                    Text("Отмена")
+                }
+            }
+        )
     }
 }

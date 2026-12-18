@@ -42,9 +42,8 @@ class KanbanWidgetProvider : AppWidgetProvider() {
                     WidgetEntryPoint::class.java
                 )
                 val tasks = entryPoint.database().taskDao()
-                    .getAllTasksIncludingDeleted()
+                    .getActiveOpenTasks()
                     .map { it.toDomain() }
-                    .filter { !it.isDeleted && !it.isArchived && it.status != TaskStatus.DONE }
 
                 val now = System.currentTimeMillis()
                 val todayCount = tasks.count { TaskFilterEngine.isDueToday(it, now) }

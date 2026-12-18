@@ -10,10 +10,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -22,6 +26,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -31,6 +36,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -77,6 +84,7 @@ fun EpicsScreen(
 ) {
     val list by viewModel.epics.collectAsState()
     var newName by remember { mutableStateOf("") }
+    var pendingDelete by remember { mutableStateOf<Epic?>(null) }
 
     Scaffold(
         topBar = {
@@ -106,6 +114,15 @@ fun EpicsScreen(
                     onValueChange = { newName = it },
                     placeholder = { Text("Новая тематика / эпик") },
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(
+                        onDone = {
+                            if (newName.isNotBlank()) {
+                                viewModel.addEpic(newName)
+                                newName = ""
+                            }
+                        }
+                    ),
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.weight(1f)
                 )
@@ -137,15 +154,20 @@ fun EpicsScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Column {
-                                Text(item.epic.name, style = MaterialTheme.typography.titleSmall)
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = item.epic.name,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                                 Text(
                                     "Активных задач: ${item.activeTaskCount}",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                            IconButton(onClick = { viewModel.deleteEpic(item.epic.id) }) {
+                            IconButton(onClick = { pendingDelete = item.epic }) {
                                 Icon(Icons.Outlined.DeleteOutline, contentDescription = "Удалить", tint = MaterialTheme.colorScheme.error)
                             }
                         }
@@ -153,5 +175,26 @@ fun EpicsScreen(
                 }
             }
         }
+    }
+
+    pendingDelete?.let { epic ->
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = { Text("Удалить тематику?") },
+            text = { Text("Удалить «${epic.name}» из справочника?") },
+            confirmButton = {
+                Button(onClick = {
+                    viewModel.deleteEpic(epic.id)
+                    pendingDelete = null
+                }) {
+                    Text("Удалить")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDelete = null }) {
+                    Text("Отмена")
+                }
+            }
+        )
     }
 }

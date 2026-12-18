@@ -28,10 +28,12 @@ import com.personalkanban.app.notification.ReminderScheduler
 import com.personalkanban.app.widget.KanbanWidgetProvider
 import com.personalkanban.app.worker.DriveSyncWorker
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -261,13 +263,10 @@ class TaskRepository @Inject constructor(
         maxAgeDays: Long = 7L
     ): Int {
         val cutoff = nowMillis - java.util.concurrent.TimeUnit.DAYS.toMillis(maxAgeDays)
-        val candidates = taskDao.getAllTasksIncludingDeleted()
+        val candidates = taskDao.getActiveDoneTasks()
             .map { it.toDomain() }
             .filter { task ->
-                !task.isDeleted &&
-                    !task.isArchived &&
-                    task.status == TaskStatus.DONE &&
-                    (task.completedAt ?: task.updatedAt) <= cutoff
+                (task.completedAt ?: task.updatedAt) <= cutoff
             }
         if (candidates.isEmpty()) return 0
 
@@ -317,9 +316,11 @@ class TaskRepository @Inject constructor(
 
     suspend fun emptyTrash() {
         val deleted = taskDao.getAllTasksIncludingDeleted().filter { it.isDeleted }
-        deleted.forEach { task ->
-            runCatching {
-                java.io.File(context.filesDir, "attachments/${task.id}").deleteRecursively()
+        withContext(Dispatchers.IO) {
+            deleted.forEach { task ->
+                runCatching {
+                    java.io.File(context.filesDir, "attachments/${task.id}").deleteRecursively()
+                }
             }
         }
         taskDao.purgeDeletedTasks()
@@ -440,71 +441,80 @@ class TaskRepository @Inject constructor(
         val comments = commentDao.getAllCommentsIncludingDeleted().map { it.toDomain().toBackupDto() }
         val customers = customerDao.getAllCustomersIncludingDeleted().map { it.toDomain().toBackupDto() }
         val epics = epicDao.getAllEpicsIncludingDeleted().map { it.toDomain().toBackupDto() }
-        val checksum = BackupPayload.computeDataChecksum(tasks, comments, customers, json)
-        val payload = BackupPayload(
-            exportedAt = System.currentTimeMillis(),
-            appVersionName = BuildConfig.VERSION_NAME,
-            tasks = tasks,
-            comments = comments,
-            customers = customers,
-            checksumSha256 = checksum,
-            epics = epics
-        )
-        return json.encodeToString(BackupPayload.serializer(), payload)
+        return withContext(Dispatchers.IO) {
+            val checksum = BackupPayload.computeDataChecksum(tasks, comments, customers, json)
+            val payload = BackupPayload(
+                exportedAt = System.currentTimeMillis(),
+                appVersionName = BuildConfig.VERSION_NAME,
+                tasks = tasks,
+                comments = comments,
+                customers = customers,
+                checksumSha256 = checksum,
+                epics = epics
+            )
+            json.encodeToString(BackupPayload.serializer(), payload)
+        }
     }
 
     suspend fun createDumpFileForShare(): java.io.File {
         val content = exportToJson()
-        val dir = java.io.File(context.cacheDir, "exports").apply { mkdirs() }
-        val file = java.io.File(dir, "personal_kanban_backup.json")
-        file.writeText(content, Charsets.UTF_8)
-        return file
+        return withContext(Dispatchers.IO) {
+            val dir = java.io.File(context.cacheDir, "exports").apply { mkdirs() }
+            val file = java.io.File(dir, "personal_kanban_backup.json")
+            file.writeText(content, Charsets.UTF_8)
+            file
+        }
     }
 
     suspend fun exportToCsv(): String {
         val tasks = taskDao.getAllTasksIncludingDeleted()
             .map { it.toDomain() }
             .filter { !it.isDeleted }
-        val dateFmt = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
-        val dateOnlyFmt = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
-        val sb = StringBuilder()
-        sb.appendLine("ID,Title,Status,Priority,Customer,Epic,DueAt,DurationMin,Labels,CreatedAt,CompletedAt,Archived")
-        tasks.forEach { t ->
-            fun esc(s: String?) = "\"${(s ?: "").replace("\"", "\"\"")}\""
-            val dueStr = t.dueAt?.let {
-                if (t.hasTime) dateFmt.format(Date(it)) else dateOnlyFmt.format(Date(it))
-            } ?: ""
-            val createdStr = dateFmt.format(Date(t.createdAt))
-            val completedStr = t.completedAt?.let { dateFmt.format(Date(it)) } ?: ""
-            sb.appendLine(
-                listOf(
-                    esc(t.id),
-                    esc(t.title),
-                    esc(t.status.displayName),
-                    esc(t.priority.displayName),
-                    esc(t.customerName),
-                    esc(t.epicName),
-                    esc(dueStr),
-                    t.durationMinutes.toString(),
-                    esc(t.labels.joinToString(";")),
-                    esc(createdStr),
-                    esc(completedStr),
-                    t.isArchived.toString()
-                ).joinToString(",")
-            )
+        return withContext(Dispatchers.IO) {
+            val dateFmt = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
+            val dateOnlyFmt = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
+            val sb = StringBuilder()
+            sb.appendLine("ID,Title,Status,Priority,Customer,Epic,DueAt,DurationMin,Labels,CreatedAt,CompletedAt,Archived")
+            tasks.forEach { t ->
+                fun esc(s: String?) = "\"${(s ?: "").replace("\"", "\"\"")}\""
+                val dueStr = t.dueAt?.let {
+                    if (t.hasTime) dateFmt.format(Date(it)) else dateOnlyFmt.format(Date(it))
+                } ?: ""
+                val createdStr = dateFmt.format(Date(t.createdAt))
+                val completedStr = t.completedAt?.let { dateFmt.format(Date(it)) } ?: ""
+                sb.appendLine(
+                    listOf(
+                        esc(t.id),
+                        esc(t.title),
+                        esc(t.status.displayName),
+                        esc(t.priority.displayName),
+                        esc(t.customerName),
+                        esc(t.epicName),
+                        esc(dueStr),
+                        t.durationMinutes.toString(),
+                        esc(t.labels.joinToString(";")),
+                        esc(createdStr),
+                        esc(completedStr),
+                        t.isArchived.toString()
+                    ).joinToString(",")
+                )
+            }
+            sb.toString()
         }
-        return sb.toString()
     }
 
     suspend fun importFromJson(rawJson: String): Result<Int> = runCatching {
-        val payload = json.decodeFromString(BackupPayload.serializer(), rawJson)
-        if (payload.checksumSha256.isNotBlank()) {
-            val expected = BackupPayload.computeDataChecksum(
-                payload.tasks, payload.comments, payload.customers, json
-            )
-            require(expected.equals(payload.checksumSha256, ignoreCase = true)) {
-                "Контрольная сумма файла импорта не совпадает"
+        val payload = withContext(Dispatchers.IO) {
+            val decoded = json.decodeFromString(BackupPayload.serializer(), rawJson)
+            if (decoded.checksumSha256.isNotBlank()) {
+                val expected = BackupPayload.computeDataChecksum(
+                    decoded.tasks, decoded.comments, decoded.customers, json
+                )
+                require(expected.equals(decoded.checksumSha256, ignoreCase = true)) {
+                    "Контрольная сумма файла импорта не совпадает"
+                }
             }
+            decoded
         }
         taskDao.upsertTasks(payload.tasks.map { it.toDomain().toEntity() })
         commentDao.upsertComments(payload.comments.map { it.toDomain().toEntity() })
@@ -540,7 +550,9 @@ class TaskRepository @Inject constructor(
     suspend fun removeAttachment(taskId: String, attachmentId: String) {
         val existing = taskDao.getTaskById(taskId)?.toDomain() ?: return
         val target = existing.attachments.firstOrNull { it.id == attachmentId } ?: return
-        runCatching { java.io.File(target.localPath).delete() }
+        withContext(Dispatchers.IO) {
+            runCatching { java.io.File(target.localPath).delete() }
+        }
         val now = System.currentTimeMillis()
         val updated = existing.copy(
             attachments = existing.attachments.filterNot { it.id == attachmentId },
@@ -551,8 +563,8 @@ class TaskRepository @Inject constructor(
         markLocalDirty()
     }
 
-    private fun copyUriToAttachment(taskId: String, uri: Uri, now: Long): TaskAttachment? {
-        return runCatching {
+    private suspend fun copyUriToAttachment(taskId: String, uri: Uri, now: Long): TaskAttachment? = withContext(Dispatchers.IO) {
+        runCatching {
             val cr = context.contentResolver
             val mimeType = cr.getType(uri) ?: "application/octet-stream"
             var displayName = "attachment_${now}"
@@ -623,12 +635,14 @@ class TaskRepository @Inject constructor(
 
     suspend fun writeBackupToSafUri(uri: Uri): Result<Unit> = runCatching {
         val content = exportToJson()
-        val bytes = content.toByteArray(Charsets.UTF_8)
-        val out = runCatching {
-            context.contentResolver.openOutputStream(uri, "wt")
-        }.getOrNull() ?: context.contentResolver.openOutputStream(uri, "w")
-            ?: error("Не удалось открыть файл резервной копии для перезаписи")
-        out.use { it.write(bytes) }
+        withContext(Dispatchers.IO) {
+            val bytes = content.toByteArray(Charsets.UTF_8)
+            val out = runCatching {
+                context.contentResolver.openOutputStream(uri, "wt")
+            }.getOrNull() ?: context.contentResolver.openOutputStream(uri, "w")
+                ?: error("Не удалось открыть файл резервной копии для перезаписи")
+            out.use { it.write(bytes) }
+        }
         settingsDataStore.updateSyncState(
             SyncStatusType.SYNCED,
             lastSyncAt = System.currentTimeMillis()

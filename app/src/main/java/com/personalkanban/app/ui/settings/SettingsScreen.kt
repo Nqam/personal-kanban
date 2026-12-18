@@ -50,20 +50,30 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -278,11 +288,19 @@ fun SettingsDetailScreen(
     }
 
     val importJsonLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
+        contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
-            val raw = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-            if (raw != null) viewModel.importJson(raw)
+            viewModel.restoreFromDumpUri(uri)
+        }
+    }
+
+    val snackbarScope = rememberCoroutineScope()
+    val currentSnackbar = snackbarHostState.currentSnackbarData
+    LaunchedEffect(currentSnackbar) {
+        if (currentSnackbar != null) {
+            delay(3_000L)
+            currentSnackbar.dismiss()
         }
     }
 
@@ -293,9 +311,16 @@ fun SettingsDetailScreen(
     }
 
     LaunchedEffect(Unit) {
+        var snackbarJob: Job? = null
         viewModel.events.collect { event ->
             when (event) {
-                is SettingsEvent.ShowMessage -> snackbarHostState.showSnackbar(event.message)
+                is SettingsEvent.ShowMessage -> {
+                    snackbarJob?.cancel()
+                    snackbarHostState.currentSnackbarData?.dismiss()
+                    snackbarJob = snackbarScope.launch {
+                        snackbarHostState.showSnackbar(event.message, duration = SnackbarDuration.Indefinite)
+                    }
+                }
                 is SettingsEvent.ShareFile -> {
                     val uri = viewModel.createFileUri(event.file)
                     val intent = Intent(Intent.ACTION_SEND).apply {
@@ -347,7 +372,27 @@ fun SettingsDetailScreen(
     }
 
     Scaffold(
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        snackbarHost = {
+            SnackbarHost(hostState = snackbarHostState) { data ->
+                key(data) {
+                    val dismissState = rememberSwipeToDismissBoxState(
+                        confirmValueChange = { value ->
+                            if (value == SwipeToDismissBoxValue.StartToEnd || value == SwipeToDismissBoxValue.EndToStart) {
+                                data.dismiss()
+                                true
+                            } else {
+                                false
+                            }
+                        }
+                    )
+                    SwipeToDismissBox(
+                        state = dismissState,
+                        backgroundContent = {},
+                        content = { Snackbar(snackbarData = data) }
+                    )
+                }
+            }
+        },
         topBar = {
             TopAppBar(
                 title = { Text(section.title) },
@@ -629,11 +674,16 @@ fun SettingsDetailScreen(
                                     Text(release.releaseNotes, style = MaterialTheme.typography.bodySmall)
                                 }
                                 state.downloadProgressPercent?.let { pct ->
-                                    LinearProgressIndicator(
-                                        progress = { pct / 100f },
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
-                                    Text("Загрузка: $pct%", style = MaterialTheme.typography.labelSmall)
+                                    if (pct < 0) {
+                                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                                        Text("Загрузка...", style = MaterialTheme.typography.labelSmall)
+                                    } else {
+                                        LinearProgressIndicator(
+                                            progress = { pct / 100f },
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                        Text("Загрузка: $pct%", style = MaterialTheme.typography.labelSmall)
+                                    }
                                 }
                                 Button(
                                     onClick = { viewModel.downloadAndInstallUpdate(release) },
@@ -666,7 +716,11 @@ fun SettingsDetailScreen(
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
-                            onClick = { importJsonLauncher.launch("application/json") },
+                            onClick = {
+                                importJsonLauncher.launch(
+                                    arrayOf("application/json", "text/plain", "application/octet-stream", "*/*")
+                                )
+                            },
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(12.dp)
                         ) {

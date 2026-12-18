@@ -97,7 +97,12 @@ fun StatsScreen(
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 StatCard("На сегодня", state.dueToday.toString(), Modifier.weight(1f))
-                StatCard("Просрочено", state.overdue.toString(), Modifier.weight(1f))
+                StatCard(
+                    label = "Просрочено",
+                    value = state.overdue.toString(),
+                    modifier = Modifier.weight(1f),
+                    isAlert = state.overdue > 0
+                )
             }
 
             Text("По статусам", style = MaterialTheme.typography.titleMedium)
@@ -126,14 +131,23 @@ fun StatsScreen(
 }
 
 @Composable
-private fun StatCard(label: String, value: String, modifier: Modifier = Modifier) {
+private fun StatCard(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    isAlert: Boolean = false
+) {
     Surface(
         shape = RoundedCornerShape(16.dp),
         tonalElevation = 1.dp,
         modifier = modifier
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
-            Text(value, style = MaterialTheme.typography.headlineSmall)
+            Text(
+                text = value,
+                style = MaterialTheme.typography.headlineSmall,
+                color = if (isAlert) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+            )
             Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }

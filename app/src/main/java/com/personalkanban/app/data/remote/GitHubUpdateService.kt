@@ -113,6 +113,8 @@ class GitHubUpdateService @Inject constructor(
                 var downloaded = 0L
                 val buffer = ByteArray(8192)
                 val digest = MessageDigest.getInstance("SHA-256")
+                var lastEmittedPercent = Int.MIN_VALUE
+                var lastEmitTimeMs = 0L
 
                 body.byteStream().use { input ->
                     FileOutputStream(targetFile).use { output ->
@@ -123,7 +125,17 @@ class GitHubUpdateService @Inject constructor(
                             digest.update(buffer, 0, read)
                             downloaded += read
                             val percent = if (totalBytes > 0) ((downloaded * 100) / totalBytes).toInt() else -1
-                            emit(UpdateDownloadState.Progress(percent, downloaded, totalBytes))
+                            val nowMs = System.currentTimeMillis()
+                            val shouldEmit = if (totalBytes > 0) {
+                                percent != lastEmittedPercent
+                            } else {
+                                nowMs - lastEmitTimeMs >= 250L
+                            }
+                            if (shouldEmit) {
+                                lastEmittedPercent = percent
+                                lastEmitTimeMs = nowMs
+                                emit(UpdateDownloadState.Progress(percent, downloaded, totalBytes))
+                            }
                         }
                     }
                 }

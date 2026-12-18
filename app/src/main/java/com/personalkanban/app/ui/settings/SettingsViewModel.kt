@@ -20,6 +20,7 @@ import com.personalkanban.app.domain.model.ThemeMode
 import com.personalkanban.app.notification.ReminderScheduler
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -28,6 +29,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import javax.inject.Inject
 
@@ -113,7 +115,11 @@ class SettingsViewModel @Inject constructor(
     fun setNotificationsEnabled(enabled: Boolean) {
         viewModelScope.launch {
             settingsDataStore.setNotificationsEnabled(enabled)
-            if (enabled) reminderScheduler.rescheduleAll()
+            if (enabled) {
+                reminderScheduler.rescheduleAll()
+            } else {
+                reminderScheduler.cancelAll()
+            }
         }
     }
 
@@ -128,8 +134,9 @@ class SettingsViewModel @Inject constructor(
 
     fun setCustomReminderMinutes(minutes: Int?) {
         viewModelScope.launch {
+            val previous = settingsDataStore.getSettings().customReminderMinutes
             settingsDataStore.setCustomReminderMinutes(minutes)
-            reminderScheduler.rescheduleAll()
+            reminderScheduler.rescheduleAll(extraOffsetsToCancel = setOfNotNull(previous))
         }
     }
 
@@ -248,7 +255,7 @@ class SettingsViewModel @Inject constructor(
             gitHubUpdateService.downloadAndVerifyApk(release).collect { state ->
                 when (state) {
                     is UpdateDownloadState.Progress -> {
-                        downloadProgressFlow.value = state.percent.coerceAtLeast(0)
+                        downloadProgressFlow.value = state.percent
                     }
                     is UpdateDownloadState.Completed -> {
                         downloadProgressFlow.value = null
@@ -281,8 +288,10 @@ class SettingsViewModel @Inject constructor(
     fun restoreFromDumpUri(uri: android.net.Uri) {
         viewModelScope.launch {
             runCatching {
-                context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-                    ?: error("Не удалось прочитать файл дампа")
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                        ?: error("Не удалось прочитать файл дампа")
+                }
             }.onSuccess { rawJson ->
                 taskRepository.importFromJson(rawJson)
                     .onSuccess { count ->
@@ -300,8 +309,10 @@ class SettingsViewModel @Inject constructor(
     fun exportJson() {
         viewModelScope.launch {
             val content = taskRepository.exportToJson()
-            val dir = File(context.cacheDir, "exports").apply { mkdirs() }
-            val file = File(dir, "personal_kanban_export.json").apply { writeText(content) }
+            val file = withContext(Dispatchers.IO) {
+                val dir = File(context.cacheDir, "exports").apply { mkdirs() }
+                File(dir, "personal_kanban_export.json").apply { writeText(content) }
+            }
             _events.emit(SettingsEvent.ShareFile(file, "application/json", "Экспорт JSON"))
         }
     }
@@ -309,8 +320,10 @@ class SettingsViewModel @Inject constructor(
     fun exportCsv() {
         viewModelScope.launch {
             val content = taskRepository.exportToCsv()
-            val dir = File(context.cacheDir, "exports").apply { mkdirs() }
-            val file = File(dir, "personal_kanban_export.csv").apply { writeText(content) }
+            val file = withContext(Dispatchers.IO) {
+                val dir = File(context.cacheDir, "exports").apply { mkdirs() }
+                File(dir, "personal_kanban_export.csv").apply { writeText(content) }
+            }
             _events.emit(SettingsEvent.ShareFile(file, "text/csv", "Экспорт CSV"))
         }
     }
@@ -325,8 +338,10 @@ class SettingsViewModel @Inject constructor(
 
     fun clearLocalCache() {
         viewModelScope.launch {
-            File(context.cacheDir, "updates").deleteRecursively()
-            File(context.cacheDir, "exports").deleteRecursively()
+            withContext(Dispatchers.IO) {
+                File(context.cacheDir, "updates").deleteRecursively()
+                File(context.cacheDir, "exports").deleteRecursively()
+            }
             _events.emit(SettingsEvent.ShowMessage("Локальный кэш очищен"))
         }
     }

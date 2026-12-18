@@ -25,6 +25,12 @@ interface TaskDao {
     @Query("SELECT * FROM tasks")
     suspend fun getAllTasksIncludingDeleted(): List<TaskEntity>
 
+    @Query("SELECT * FROM tasks WHERE isDeleted = 0 AND isArchived = 0 AND status != 'DONE'")
+    suspend fun getActiveOpenTasks(): List<TaskEntity>
+
+    @Query("SELECT * FROM tasks WHERE isDeleted = 0 AND isArchived = 0 AND status = 'DONE'")
+    suspend fun getActiveDoneTasks(): List<TaskEntity>
+
     @Query("SELECT * FROM tasks WHERE isDeleted = 0 AND isArchived = 0 AND dueAt IS NOT NULL AND reminderEnabled = 1 AND status != 'DONE'")
     suspend fun getTasksWithPendingReminders(): List<TaskEntity>
 

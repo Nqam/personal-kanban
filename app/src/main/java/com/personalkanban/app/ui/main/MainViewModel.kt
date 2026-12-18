@@ -92,7 +92,8 @@ class MainViewModel @Inject constructor(
     private data class PlanningControlState(
         val mode: MainMode,
         val range: PlanningRange,
-        val date: LocalDate
+        val date: LocalDate,
+        val nowMillis: Long
     )
 
     private val filterFlow = MutableStateFlow(TaskFilterState())
@@ -101,12 +102,14 @@ class MainViewModel @Inject constructor(
     private val mainModeFlow = MutableStateFlow(MainMode.PLANNING)
     private val planningRangeFlow = MutableStateFlow(PlanningRange.DAY)
     private val planningDateFlow = MutableStateFlow(LocalDate.now())
+    private val resumeTickFlow = MutableStateFlow(System.currentTimeMillis())
     private val planningControlFlow = combine(
         mainModeFlow,
         planningRangeFlow,
-        planningDateFlow
-    ) { mode, range, date ->
-        PlanningControlState(mode, range, date)
+        planningDateFlow,
+        resumeTickFlow
+    ) { mode, range, date, nowMillis ->
+        PlanningControlState(mode, range, date, nowMillis)
     }
 
     private val _events = MutableSharedFlow<MainUiEvent>()
@@ -150,7 +153,7 @@ class MainViewModel @Inject constructor(
         val epics = values[12] as List<Epic>
         val planningControl = values[13] as PlanningControlState
 
-        val now = System.currentTimeMillis()
+        val now = planningControl.nowMillis
         val stats = MainStats(
             activeCount = tasks.count { it.status != TaskStatus.DONE },
             todayCount = tasks.count { it.status != TaskStatus.DONE && TaskFilterEngine.isDueToday(it, now) },
@@ -212,6 +215,13 @@ class MainViewModel @Inject constructor(
 
     fun dismissUpdateBanner() {
         availableUpdateFlow.value = null
+    }
+
+    fun onAppResumed() {
+        resumeTickFlow.value = System.currentTimeMillis()
+        viewModelScope.launch {
+            taskRepository.autoArchiveOldCompletedTasks()
+        }
     }
 
     fun selectTab(tab: TaskViewTab) {

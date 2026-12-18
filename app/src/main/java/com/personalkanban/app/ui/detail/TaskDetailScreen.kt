@@ -66,11 +66,15 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.personalkanban.app.domain.model.DurationPresets
 import com.personalkanban.app.domain.model.TaskComment
 import com.personalkanban.app.domain.model.TaskItem
@@ -491,21 +495,23 @@ fun TaskDetailScreen(
 
             task.attachments.forEach { att ->
                 val isImage = att.mimeType.startsWith("image/")
-                val thumb = remember(att.localPath) {
-                    if (isImage) {
-                        runCatching {
-                            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                            BitmapFactory.decodeFile(att.localPath, bounds)
-                            var sample = 1
-                            while (bounds.outWidth / sample > 128 && bounds.outHeight / sample > 128) {
-                                sample *= 2
-                            }
-                            val opts = BitmapFactory.Options().apply {
-                                inSampleSize = sample
-                                inPreferredConfig = android.graphics.Bitmap.Config.RGB_565
-                            }
-                            BitmapFactory.decodeFile(att.localPath, opts)?.asImageBitmap()
-                        }.getOrNull()
+                val thumb by produceState<ImageBitmap?>(initialValue = null, key1 = att.localPath, key2 = isImage) {
+                    value = if (isImage) {
+                        withContext(Dispatchers.IO) {
+                            runCatching {
+                                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                                BitmapFactory.decodeFile(att.localPath, bounds)
+                                var sample = 1
+                                while (bounds.outWidth / sample > 128 && bounds.outHeight / sample > 128) {
+                                    sample *= 2
+                                }
+                                val opts = BitmapFactory.Options().apply {
+                                    inSampleSize = sample
+                                    inPreferredConfig = android.graphics.Bitmap.Config.RGB_565
+                                }
+                                BitmapFactory.decodeFile(att.localPath, opts)?.asImageBitmap()
+                            }.getOrNull()
+                        }
                     } else null
                 }
                 Surface(
@@ -537,9 +543,10 @@ fun TaskDetailScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        if (thumb != null) {
+                        val thumbValue = thumb
+                        if (thumbValue != null) {
                             Image(
-                                bitmap = thumb,
+                                bitmap = thumbValue,
                                 contentDescription = att.displayName,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
